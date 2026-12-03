@@ -24,7 +24,7 @@ Fitatu does not share the Google consent screen. The owner adds the access token
 
 ## Start with your own data
 
-1. Make a private copy. Open **Extensions → Apps Script** and add `Nutrition.gs` and `Sync.gs`.
+1. In the demo workbook, use **File → Make a copy**. Keep the copy private. The demo's bound `Nutrition.gs` and `Sync.gs` files come with the copy. Open **Extensions → Apps Script** to verify both are present. If you started from a blank workbook instead, add the two files from the same release.
 2. In **Project Settings → Script properties**, set `FITATU_ACCESS_TOKEN` and `FITATU_USER_ID` for your own approved access. Set any additional properties supplied for that access there, such as `FITATU_API_SECRET` and `FITATU_APP_UUID`. For unattended daily runs with expiring access tokens, supply a supported `FITATU_REFRESH_TOKEN`. Keep credentials out of cells, Git and screenshots.
 3. Save, reload the workbook and choose **Fitatu Sync → Start with my data**. Authorize the Google requests in your copy when prompted. The script fetches and validates the previous seven completed diary days, builds the live reports, then switches the dashboard to the live data and clears the bundled demo rows. Formulas, formatting and editable thresholds are retained. If the fetch or report verification fails, the demo stays available.
 4. Replace the illustrative defaults in **Targets** with your own values. Open **View → Hidden sheets → Sync Runs** and check for `SUCCESS` with mode `First owner import`. Run **Import recent days** again to verify that the same diary dates appear once.
