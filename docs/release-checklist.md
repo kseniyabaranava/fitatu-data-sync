@@ -23,4 +23,9 @@ Use GitHub Releases for accepted versions. Tag the reviewed commit and include l
 - [ ] Run **Enable daily import** twice. Verify one daily trigger and one six-hour health trigger remain.
 - [ ] Confirm delivery of a test email. Verify warning, suppression of a repeat warning on the same diary day and a single recovery notice in a private test copy.
 
-After acceptance, keep the final demo, installation guide and redacted verification evidence. Remove disposable local test files and move disposable Drive copies to the Trash once they are no longer needed for verification.
+## Final template and cleanup
+
+- [ ] Keep one canonical Google Sheets template with synthetic reports and both bound scripts from the accepted release. Inspect the template for owner credentials, live diary rows and active triggers before making it available.
+- [ ] From the template, use **File → Make a copy**. Verify the copy opens on synthetic reports, includes the scripts and shows the Fitatu Sync menu. Verify owner setup and scheduling in the copy.
+- [ ] Publish the template link in the release notes and keep the installation guide and redacted evidence in the repository.
+- [ ] After acceptance, remove test triggers and credentials from disposable copies, move those Drive copies to the Trash and remove local test artifacts. Keep the canonical template and leave the MAIN workbook untouched.
