@@ -1,5 +1,7 @@
 # Owner setup
 
+**Release gate:** [Fitatu’s terms, section VI.4(a)](https://www.fitatu.com/en/regulations) prohibit automated service use. The live instructions below describe the intended flow once Fitatu has approved the integration or provided a supported access route. The workbook example uses fictional data and can be evaluated independently.
+
 The workbook has a fictional diary and example reports. A connected import creates separate Live tabs and a Sync Runs journal. Keep the connected copy private. Planned totals reflect entries in the diary. Eaten totals include only entries explicitly marked eaten in Fitatu. A separate generated meal suggestion is outside the diary totals.
 
 ## Install
@@ -14,4 +16,4 @@ For a historical range, use **Import date range**, up to 31 inclusive days per r
 
 If the session expires, obtain a fresh owner session token and run the connection check again. A failed request and an unexpected empty diary do not replace saved dates. If writing the reports fails after the day ledger was written, resume with the same range to rebuild the reports. Do not edit the day ledger manually.
 
-The connector uses an undocumented Fitatu interface. The publishable token acquisition instructions and a clean, scheduled installation are still being verified.
+A publishable token setup and a scheduled run in a clean owner copy are release acceptance checks. See the [release checklist](release-checklist.md).
