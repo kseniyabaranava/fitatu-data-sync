@@ -52,8 +52,9 @@ function checkFitatuConnection() {
   SpreadsheetApp.getActiveSpreadsheet().toast('Fitatu connection verified');
 }
 
-function syncFitatuDaily() {
-  runFitatuImport_(...recentFitatuRange_());
+function syncFitatuDaily(event) {
+  const mode = event?.triggerUid != null ? 'Scheduled' : 'Manual Apps Script';
+  runFitatuImport_(...recentFitatuRange_(), mode);
 }
 
 function promptFitatuRange() {
@@ -158,7 +159,7 @@ function prepareFitatuImport_(current, from, through, fetchDay) {
   return updated;
 }
 
-function runFitatuImport_(from, through) {
+function runFitatuImport_(from, through, mode = 'Manual Apps Script') {
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(1000)) throw new Error('FITATU_IMPORT_ALREADY_RUNNING');
   try {
@@ -167,7 +168,12 @@ function runFitatuImport_(from, through) {
     const book = SpreadsheetApp.getActiveSpreadsheet() || (id ? SpreadsheetApp.openById(id) : null);
     if (!book) throw new Error('FITATU_SPREADSHEET_REQUIRED');
     const log = book.getSheetByName('Sync Runs') || book.insertSheet('Sync Runs');
-    if (!log.getLastRow()) log.appendRow(['Timestamp', 'From', 'Through', 'Status']);
+    if (!log.getLastRow()) {
+      log.appendRow(['Timestamp', 'From', 'Through', 'Status', 'Mode']);
+    } else {
+      const modeHeader = log.getRange(1, 5, 1, 1);
+      if (!modeHeader.getValues()[0][0]) modeHeader.setValues([['Mode']]);
+    }
     try {
       const ledger = book.getSheetByName(LIVE_DAY_TAB) || book.insertSheet(LIVE_DAY_TAB);
       if (!ledger.getLastRow()) ledger.appendRow(['Diary date', 'Normalized day JSON']);
@@ -184,10 +190,10 @@ function runFitatuImport_(from, through) {
         throw new Error('FITATU_LEDGER_VERIFY_FAILED');
       }
       writeNutritionTables_(book, updated, records[0][0], records[records.length - 1][0], 'Live ');
-      log.appendRow([new Date(), from, through, 'SUCCESS']);
+      log.appendRow([new Date(), from, through, 'SUCCESS', mode]);
     } catch (error) {
       const code = String(error?.message);
-      log.appendRow([new Date(), from, through, /^FITATU_[A-Z0-9_]+$/.test(code) ? code : 'IMPORT_FAILED']);
+      log.appendRow([new Date(), from, through, /^FITATU_[A-Z0-9_]+$/.test(code) ? code : 'IMPORT_FAILED', mode]);
       throw new Error('FITATU_IMPORT_FAILED_CHECK_SYNC_RUNS');
     }
   } finally {

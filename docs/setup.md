@@ -14,7 +14,7 @@ After adding the two script files and reloading the workbook, choose **Fitatu Sy
 2. In **Project Settings → Script properties**, set `FITATU_ACCESS_TOKEN` and `FITATU_USER_ID` for your own Fitatu session. Keep these out of cells, Git and screenshots. If your installation needs different Fitatu app parameters, set those in the same properties. Never reuse someone else's session.
 3. Save and reload the workbook. Choose **Fitatu Sync → Check connection** and authorize the Google requests in your copy.
 4. Choose **Import recent days**. Check **Sync Runs**, **Live Diary Items** and **Live Daily**, then run it again and verify the same diary dates are present once.
-5. Choose **Enable daily import** after the manual check. It uses the diary calendar, refreshes the previous seven completed days and normally runs between 08:00 and 09:00 Europe/Warsaw. Inspect the next actual scheduled result in **Sync Runs**.
+5. Choose **Enable daily import** after the manual check. It uses the diary calendar, refreshes the previous seven completed days and normally runs between 08:00 and 09:00 Europe/Warsaw. Inspect **Sync Runs** for a successful row with mode **Scheduled** and confirm the time-driven execution in Apps Script. An interactive run is recorded as **Manual Apps Script**.
 
 For a historical range, use **Import date range**, up to 31 inclusive days per run. Retries update the selected dates and retain other dates.
 

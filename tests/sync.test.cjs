@@ -110,7 +110,7 @@ function mockRuntime(fetchDay) {
     },
     testFetch: fetchDay
   });
-  const api = vm.runInContext(src + '\nfetchFitatuDay_=testFetch; ({runFitatuImport_, installFitatuTrigger, recentFitatuRange_, loadFitatuExample})',ctx);
+  const api = vm.runInContext(src + '\nfetchFitatuDay_=testFetch; ({runFitatuImport_, installFitatuTrigger, recentFitatuRange_, loadFitatuExample, syncFitatuDaily})',ctx);
   return {api, sheets, triggers, failReportRead: flag => {verifyFailure=flag;}};
 }
 
@@ -165,4 +165,16 @@ test('the example is repeatable and leaves live reports and sync history unchang
   assert.equal(state.sheets.get('Example Daily').cells[1][7],260);
   assert.equal(state.sheets.get('Example Yearly').cells.length,3);
   assert.equal(state.sheets.get('Example Diary Items').cells.length,8);
+});
+
+
+test('a trigger event is recorded as scheduled and a synchronous run as manual', () => {
+  const {api,sheets} = mockRuntime(() => day());
+  api.syncFitatuDaily();
+  api.syncFitatuDaily({triggerUid:'fixture'});
+  const runs = sheets.get('Sync Runs').cells;
+  assert.equal(runs[0][4],'Mode');
+  assert.equal(runs[1][4],'Manual Apps Script');
+  assert.equal(runs[2][4],'Scheduled');
+  assert.equal(runs[2][3],'SUCCESS');
 });
