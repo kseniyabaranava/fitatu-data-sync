@@ -351,7 +351,13 @@ function runFitatuImport_(from, through, mode = 'Manual Apps Script') {
       if (!modeHeader.getValues()[0][0]) modeHeader.setValues([['Mode']]);
     }
     try {
-      const ledger = book.getSheetByName(LIVE_DAY_TAB) || book.insertSheet(LIVE_DAY_TAB);
+      const existingLedger = book.getSheetByName(LIVE_DAY_TAB);
+      const hasLiveHistory = props.getProperty('FITATU_LEDGER_INITIALIZED') === 'true'
+        || ['Live Daily', 'Live Diary Items'].some(name => book.getSheetByName(name)?.getLastRow() > 1);
+      if (hasLiveHistory && (!existingLedger || existingLedger.getLastRow() < 2)) {
+        throw new Error('FITATU_LIVE_LEDGER_MISSING');
+      }
+      const ledger = existingLedger || book.insertSheet(LIVE_DAY_TAB);
       if (!ledger.getLastRow()) ledger.appendRow(['Diary date', 'Normalized day JSON']);
       const current = readDayLedger_(ledger);
       const updated = prepareFitatuImport_(current, from, through, fetchFitatuDay_);
@@ -377,6 +383,7 @@ function runFitatuImport_(from, through, mode = 'Manual Apps Script') {
       if (JSON.stringify([...readDayLedger_(ledger)]) !== JSON.stringify(records)) {
         throw new Error('FITATU_LEDGER_VERIFY_FAILED');
       }
+      props.setProperty('FITATU_LEDGER_INITIALIZED', 'true');
       writeNutritionTables_(book, updated, records[0][0], records[records.length - 1][0], 'Live ');
       const compact = book.getSheetByName('Report data');
       if (compact && book.getSheetByName('Targets')) {

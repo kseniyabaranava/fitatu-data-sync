@@ -212,6 +212,31 @@ test('readback failure is recorded and retry rebuilds reports from saved dates',
   assert.equal(state.sheets.get('Sync Runs').cells.at(-1)[3],'SUCCESS');
 });
 
+test('a scheduled run recreates a missing derived report from the saved day ledger', () => {
+  const {api, sheets} = mockRuntime(() => day(food('a', true)));
+  api.runFitatuImport_('2026-11-20', '2026-11-20');
+  sheets.delete('Live Daily');
+
+  api.syncFitatuDaily({triggerUid: 'daily'});
+
+  assert.equal(sheets.get('Live Daily').cells[1][0], '2026-11-20');
+  assert.equal(sheets.get('Sync Runs').cells.at(-1)[3], 'SUCCESS');
+});
+
+test('a missing live ledger stops the scheduled run before replacing reports', () => {
+  const {api, sheets, props, notifications} = mockRuntime(() => day(food('a', true)));
+  api.runFitatuImport_('2026-11-20', '2026-11-20');
+  const previous = JSON.stringify(sheets.get('Live Daily').cells);
+  sheets.delete('Live Day Records');
+  props.delete('FITATU_LEDGER_INITIALIZED');
+
+  assert.throws(() => api.syncFitatuDaily({triggerUid: 'daily'}), /CHECK_SYNC_RUNS/);
+  assert.equal(sheets.has('Live Day Records'), false);
+  assert.equal(JSON.stringify(sheets.get('Live Daily').cells), previous);
+  assert.equal(sheets.get('Sync Runs').cells.at(-1)[3], 'FITATU_LIVE_LEDGER_MISSING');
+  assert.equal(notifications.length, 1);
+});
+
 test('installing twice keeps one daily trigger and one health check and selects completed days', () => {
   const {api,triggers} = mockRuntime(() => day());
   api.installFitatuTrigger();
