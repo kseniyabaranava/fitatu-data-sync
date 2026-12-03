@@ -41,6 +41,19 @@ Fitatu does not share the Google consent screen. The owner adds the access token
 
 In **Targets**, set a default calorie goal and add date-specific overrides in **Dated calorie goals**. A dated entry takes precedence over the default. These are workbook settings entered by the owner. Automated retrieval of the calorie goal and weight history are separate research items.
 
+## Example notification emails
+
+Version 0.2 sends mail to the Google account that installed the schedule. These examples show the script's email text.
+
+| Subject | When it arrives | Example body |
+| --- | --- | --- |
+| Fitatu Data Sync: test notification | You select **Send test notification**. | This is a test of the email channel used to notify you about scheduled import failures. |
+| Fitatu Data Sync: daily import needs attention | A scheduled import fails. | The scheduled Fitatu import failed. Open the private spreadsheet and check Sync Runs. If no run appears there, open Extensions → Apps Script → Executions. |
+| Fitatu Data Sync: daily import needs attention | The six-hour health check finds at least 36 hours without a scheduled success. It counts from installation if the schedule has yet to succeed. | There has been no successful scheduled Fitatu import for at least 36 hours. Open the private spreadsheet and check Sync Runs. If no run appears there, open Extensions → Apps Script → Executions. |
+| Fitatu Data Sync: daily import recovered | The first successful scheduled import after a warning. | A scheduled Fitatu import completed successfully. See Sync Runs in your private spreadsheet. |
+
+The two warning conditions share a limit of one warning per diary day. A manual import does not send a recovery email.
+
 To test scheduling without waiting for the normal window, select **Test scheduled import in 1 minute**. Google schedules the one-time trigger at least one minute later. A successful test is logged as **Scheduled probe**, and the existing daily trigger stays in place.
 
 To verify refresh access before leaving a copy unattended, run `checkFitatuSessionRefresh` once from the Apps Script editor. It exchanges the saved refresh token and reads one diary day using the new access token.

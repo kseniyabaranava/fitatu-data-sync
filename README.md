@@ -14,6 +14,8 @@ node --test tests/*.test.cjs
 python3 scripts/check_publication.py --history
 ```
 
+Version 0.2 includes [example notification emails](docs/setup.md#example-notification-emails) for a failed import, an overdue import, and recovery.
+
 ## How the project evolved
 
 I started by checking the date displayed in the Fitatu web diary before collecting entries. A local importer then split the diary into daily totals, meals and food items.
