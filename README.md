@@ -1,8 +1,10 @@
 # Fitatu Data Sync
 
-A Google Sheets project for tracking diary nutrition over time. The first release is planned to let an owner connect Fitatu in their own spreadsheet, run a daily import, and compare planned and eaten energy, protein, fat, carbohydrates and fibre. Public development and examples use synthetic data.
+Fitatu Data Sync is a Google Sheets portfolio project. The demo opens on a synthetic post-sync snapshot. It shows eaten calories, protein, fat, carbohydrates and fibre alongside the calorie goal, with daily and period reports and editable colour thresholds.
 
-The development build includes calendar reports and an Apps Script importer. The live connection and scheduled execution still require verification from a clean owner installation. See the [owner setup draft](docs/setup.md).
+Fitatu Data Sync supports **My Nutrition**, the nutrition module of **My Life in Data**.
+
+Viewing the snapshot requires no Fitatu account, script setup or scheduled trigger. The optional [owner setup](docs/setup.md) describes how to start with personal data in a separate private copy once a supported Fitatu access route is available.
 
 Run the repository checks locally:
 

@@ -5,7 +5,7 @@ const FITATU_PROBE_HANDLER = 'runFitatuScheduledProbe';
 
 function onOpen() {
   SpreadsheetApp.getUi().createMenu('Fitatu Sync')
-    .addItem('Load example data', 'loadFitatuExample')
+    .addItem('Start with my data', 'startFitatuWithMyData')
     .addSeparator()
     .addItem('Check connection', 'checkFitatuConnection')
     .addItem('Import recent days', FITATU_SYNC_HANDLER)
@@ -54,9 +54,19 @@ function checkFitatuConnection() {
   SpreadsheetApp.getActiveSpreadsheet().toast('Fitatu connection verified');
 }
 
+function checkFitatuSessionRefresh() {
+  const [, date] = recentFitatuRange_();
+  parseFitatuDay_(fetchFitatuDay_(date, true), date);
+  SpreadsheetApp.getActiveSpreadsheet().toast('Fitatu session refresh verified');
+}
+
 function syncFitatuDaily(event) {
   const mode = event?.triggerUid != null ? 'Scheduled' : 'Manual Apps Script';
   runFitatuImport_(...recentFitatuRange_(), mode);
+}
+
+function startFitatuWithMyData() {
+  runFitatuImport_(...recentFitatuRange_(), 'First owner import');
 }
 
 function promptFitatuRange() {
@@ -72,9 +82,9 @@ function installFitatuTrigger() {
   const book = SpreadsheetApp.getActiveSpreadsheet();
   checkFitatuConnection();
   const prior = ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === FITATU_SYNC_HANDLER);
+  PropertiesService.getScriptProperties().setProperty('FITATU_SHEET_ID', book.getId());
   ScriptApp.newTrigger(FITATU_SYNC_HANDLER).timeBased().everyDays(1)
     .atHour(8).inTimezone(FITATU_SOURCE_TZ).create();
-  PropertiesService.getScriptProperties().setProperty('FITATU_SHEET_ID', book.getId());
   prior.forEach(trigger => ScriptApp.deleteTrigger(trigger));
 }
 
@@ -100,15 +110,14 @@ function runFitatuScheduledProbe(event) {
   }
 }
 
-function fetchFitatuDay_(date) {
+function fetchFitatuDay_(date, forceRefresh = false) {
   diaryDate(date);
   const props = PropertiesService.getScriptProperties();
-  const token = props.getProperty('FITATU_ACCESS_TOKEN');
+  let token = props.getProperty('FITATU_ACCESS_TOKEN');
   const user = props.getProperty('FITATU_USER_ID');
   if (!token || !/^\d+$/.test(user || '')) throw new Error('FITATU_CONNECTION_REQUIRED');
   const headers = {
     accept: 'application/json; version=v3',
-    Authorization: 'Bearer ' + token,
     'API-Cluster': 'en-gb' + user,
     'api-key': props.getProperty('FITATU_API_KEY') || 'FITATU-MOBILE-APP',
     'app-locale': 'en_GB',
@@ -122,16 +131,63 @@ function fetchFitatuDay_(date) {
   };
   const secret = props.getProperty('FITATU_API_SECRET');
   if (secret) headers['api-secret'] = secret;
-  let response;
-  try {
-    response = UrlFetchApp.fetch('https://en-gb.fitatu.com/api/diet-and-activity-plan/' + user + '/day/' + date,
-      {headers, muteHttpExceptions: true, followRedirects: false});
-  } catch (_) {
-    throw new Error('FITATU_NETWORK_ERROR');
+  const refresh = props.getProperty('FITATU_REFRESH_TOKEN');
+  if (forceRefresh && !refresh) throw new Error('FITATU_REFRESH_TOKEN_REQUIRED');
+  const refreshed = refresh && (forceRefresh || fitatuTokenExpiresSoon_(token));
+  if (refreshed) token = refreshFitatuSession_(props, headers, refresh);
+  const route = '/diet-and-activity-plan/' + user + '/day/' + date;
+  const fetchWithToken = () => fitatuRequest_(route, 'get', {...headers, Authorization: 'Bearer ' + token});
+  let response = fetchWithToken();
+  if (response.getResponseCode() === 401 && refresh && !refreshed) {
+    token = refreshFitatuSession_(props, headers, refresh);
+    response = fetchWithToken();
   }
   const status = response.getResponseCode();
   if (status === 401 || status === 403) throw new Error('FITATU_RECONNECT_REQUIRED');
   if (status !== 200) throw new Error('FITATU_HTTP_' + status);
+  return fitatuResponseJson_(response);
+}
+
+function fitatuTokenExpiresSoon_(token) {
+  const payload = token.split('.')[1];
+  if (!payload) return false;
+  try {
+    const padded = payload.padEnd(Math.ceil(payload.length / 4) * 4, '=');
+    const decoded = Utilities.newBlob(Utilities.base64DecodeWebSafe(padded)).getDataAsString();
+    const {exp} = JSON.parse(decoded);
+    return Number.isFinite(exp) && exp * 1000 <= Date.now() + 60000;
+  } catch (_) {
+    return false;
+  }
+}
+
+function refreshFitatuSession_(props, headers, refreshToken) {
+  const response = fitatuRequest_('/token/refresh', 'post', headers, {refresh_token: refreshToken});
+  const status = response.getResponseCode();
+  if (status === 400 || status === 401 || status === 403) throw new Error('FITATU_RECONNECT_REQUIRED');
+  if (status !== 200) throw new Error('FITATU_HTTP_' + status);
+  const data = fitatuResponseJson_(response);
+  const access = data?.token || data?.access_token;
+  const nextRefresh = data?.refresh_token || data?.refreshToken || refreshToken;
+  if (typeof access !== 'string' || !access || typeof nextRefresh !== 'string') {
+    throw new Error('FITATU_INVALID_REFRESH_RESPONSE');
+  }
+  props.setProperties({FITATU_ACCESS_TOKEN: access, FITATU_REFRESH_TOKEN: nextRefresh});
+  return access;
+}
+
+function fitatuRequest_(route, method, headers, body) {
+  const options = {method, headers, contentType: 'application/json',
+    muteHttpExceptions: true, followRedirects: false};
+  if (body) options.payload = JSON.stringify(body);
+  try {
+    return UrlFetchApp.fetch('https://en-gb.fitatu.com/api' + route, options);
+  } catch (_) {
+    throw new Error('FITATU_NETWORK_ERROR');
+  }
+}
+
+function fitatuResponseJson_(response) {
   try {
     return JSON.parse(response.getContentText());
   } catch (_) {
@@ -218,11 +274,11 @@ function runFitatuImport_(from, through, mode = 'Manual Apps Script') {
       if (compact && book.getSheetByName('Targets')) {
         const sources = compact.getRange('A2:G2');
         const formulas = sources.getFormulas();
-        const liveFormulas = formulas.map(row => row.map(formula =>
-          formula.replaceAll("'Source Daily'!", "'Live Daily'!")));
+        const liveFormulas = formulas.map(row => row.map(useLiveNutritionSource_));
         if (JSON.stringify(formulas) !== JSON.stringify(liveFormulas)) sources.setFormulas(liveFormulas);
         ledger.hideSheet();
         log.hideSheet();
+        if (mode === 'First owner import') clearFitatuDemoRows_(book);
       }
       log.appendRow([new Date(), from, through, 'SUCCESS', mode]);
     } catch (error) {
@@ -233,6 +289,29 @@ function runFitatuImport_(from, through, mode = 'Manual Apps Script') {
   } finally {
     lock.releaseLock();
   }
+}
+
+function useLiveNutritionSource_(formula) {
+  const legacyColumns = {C: 'H', D: 'I', E: 'J', F: 'K', G: 'L'};
+  return formula.replace(/'(?:Source|Live) Daily'!([AC-L])(\d+):\1(\d+)/g,
+    (_, column, first, last) => {
+      const liveColumn = legacyColumns[column] || column;
+      return `'Live Daily'!${liveColumn}${first}:${liveColumn}${last}`;
+    });
+}
+
+function clearFitatuDemoRows_(book) {
+  // These tabs are reserved for bundled fixtures. Keep their headers and formatting.
+  for (const name of ['Diary Items', 'Source Daily', 'Source Weekly', 'Source Monthly',
+    'Source Quarterly', 'Source Yearly', 'Example Diary Items', 'Example Daily',
+    'Example Weekly', 'Example Monthly', 'Example Quarterly', 'Example Yearly']) {
+    const sheet = book.getSheetByName(name);
+    if (sheet && sheet.getLastRow() > 1) {
+      sheet.getRange(2, 1, sheet.getLastRow() - 1, sheet.getLastColumn()).clearContent();
+    }
+  }
+  const title = book.getSheetByName('Daily')?.getRange(1, 1, 1, 1);
+  if (title?.getValue() === 'DAILY ANALYSIS · DEMO') title.setValue('DAILY ANALYSIS').clearNote();
 }
 
 function readDayLedger_(sheet) {
