@@ -62,4 +62,4 @@ For a historical range, use **Import date range**, up to 31 inclusive days per r
 
 If Fitatu rejects the saved session and it cannot be refreshed, obtain fresh owner credentials and run the connection check again. A failed request and an unexpected empty diary do not replace saved dates. If writing the reports fails after the day ledger was written, resume with the same range to rebuild the reports. Do not edit the day ledger manually.
 
-A publishable token setup and a scheduled run in a clean owner copy are release acceptance checks. See the [release checklist](Release-checklist).
+A publishable token setup and a scheduled run in a clean owner copy are release acceptance checks. See the [release checklist](Release-checklist.md).
