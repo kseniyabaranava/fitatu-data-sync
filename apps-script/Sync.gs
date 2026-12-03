@@ -190,6 +190,16 @@ function runFitatuImport_(from, through, mode = 'Manual Apps Script') {
         throw new Error('FITATU_LEDGER_VERIFY_FAILED');
       }
       writeNutritionTables_(book, updated, records[0][0], records[records.length - 1][0], 'Live ');
+      const compact = book.getSheetByName('Report data');
+      if (compact && book.getSheetByName('Targets')) {
+        const sources = compact.getRange('A2:G2');
+        const formulas = sources.getFormulas();
+        const liveFormulas = formulas.map(row => row.map(formula =>
+          formula.replaceAll("'Source Daily'!", "'Live Daily'!")));
+        if (JSON.stringify(formulas) !== JSON.stringify(liveFormulas)) sources.setFormulas(liveFormulas);
+        ledger.hideSheet();
+        log.hideSheet();
+      }
       log.appendRow([new Date(), from, through, 'SUCCESS', mode]);
     } catch (error) {
       const code = String(error?.message);
@@ -255,6 +265,7 @@ function writeReportTable_(book, name, headers, rows) {
   range.setValues(values);
   if (oldCount > values.length) sheet.getRange(values.length + 1, 1, oldCount - values.length, headers.length).clearContent();
   sheet.setFrozenRows(1);
+  if (book.getSheetByName('Targets') && book.getSheetByName('Report data')) sheet.hideSheet();
   if (!name.endsWith('Diary Items') && rows.length) {
     sheet.getRange(2, 3, rows.length, NUTRIENTS.length * PLAN_GROUPS.length).setNumberFormat('0.00');
   }
