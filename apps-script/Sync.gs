@@ -2,6 +2,9 @@ const FITATU_SOURCE_TZ = 'Europe/Warsaw';
 const LIVE_DAY_TAB = 'Live Day Records';
 const FITATU_SYNC_HANDLER = 'syncFitatuDaily';
 const FITATU_PROBE_HANDLER = 'runFitatuScheduledProbe';
+const FITATU_HEALTH_HANDLER = 'checkFitatuScheduleHealth';
+const FITATU_STALE_MS = 36 * 60 * 60 * 1000;
+const FITATU_HISTORY_BATCH_SIZE = 10;
 
 function onOpen() {
   SpreadsheetApp.getUi().createMenu('Fitatu Sync')
@@ -13,6 +16,7 @@ function onOpen() {
     .addSeparator()
     .addItem('Test scheduled import in 1 minute', 'scheduleFitatuProbe')
     .addItem('Enable daily import', 'installFitatuTrigger')
+    .addItem('Send test notification', 'sendFitatuTestNotification')
     .addToUi();
 }
 
@@ -61,8 +65,67 @@ function checkFitatuSessionRefresh() {
 }
 
 function syncFitatuDaily(event) {
-  const mode = event?.triggerUid != null ? 'Scheduled' : 'Manual Apps Script';
-  runFitatuImport_(...recentFitatuRange_(), mode);
+  const scheduled = event?.triggerUid != null;
+  try {
+    runFitatuImport_(...recentFitatuRange_(), scheduled ? 'Scheduled' : 'Manual Apps Script');
+  } catch (error) {
+    if (scheduled && error?.message !== 'FITATU_IMPORT_ALREADY_RUNNING') updateFitatuHealth_('failed');
+    throw error;
+  }
+  if (scheduled) updateFitatuHealth_('success');
+}
+
+function checkFitatuScheduleHealth(event) {
+  if (event?.triggerUid == null) throw new Error('FITATU_HEALTH_REQUIRES_TRIGGER');
+  updateFitatuHealth_('check');
+}
+
+function updateFitatuHealth_(event) {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(5000)) return;
+  try {
+    const props = PropertiesService.getScriptProperties();
+    const now = new Date();
+    const today = Utilities.formatDate(now, FITATU_SOURCE_TZ, 'yyyy-MM-dd');
+    const priorAlert = props.getProperty('FITATU_LAST_ALERT_DATE');
+    const incidentOpen = props.getProperty('FITATU_OPEN_INCIDENT') === 'true';
+    const lastSuccess = Number(props.getProperty('FITATU_LAST_SCHEDULED_SUCCESS_MS'));
+    const installedAt = Number(props.getProperty('FITATU_SCHEDULE_INSTALLED_MS'));
+    const reference = lastSuccess || installedAt;
+    if (event === 'success') {
+      props.setProperty('FITATU_LAST_SCHEDULED_SUCCESS_MS', String(now.getTime()));
+      if (incidentOpen) {
+        MailApp.sendEmail(fitatuNotificationRecipient_(), 'Fitatu Data Sync: daily import recovered',
+          'A scheduled Fitatu import completed successfully. See Sync Runs in your private spreadsheet.');
+        props.setProperty('FITATU_OPEN_INCIDENT', 'false');
+      }
+      return;
+    }
+    const stale = reference > 0 && now.getTime() - reference >= FITATU_STALE_MS;
+    if ((event !== 'failed' && !stale) || priorAlert === today) return;
+    const reason = event === 'failed' ? 'The scheduled Fitatu import failed.' :
+      'There has been no successful scheduled Fitatu import for at least 36 hours.';
+    MailApp.sendEmail(fitatuNotificationRecipient_(), 'Fitatu Data Sync: daily import needs attention',
+      reason + ' Open the private spreadsheet and check Sync Runs. ' +
+      'If no run appears there, open Extensions → Apps Script → Executions.');
+    props.setProperty('FITATU_LAST_ALERT_DATE', today);
+    props.setProperty('FITATU_OPEN_INCIDENT', 'true');
+  } catch (_) {
+    console.warn('FITATU_NOTIFICATION_FAILED');
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function fitatuNotificationRecipient_() {
+  const email = Session.getEffectiveUser().getEmail();
+  if (!email) throw new Error('FITATU_NOTIFICATION_RECIPIENT_REQUIRED');
+  return email;
+}
+
+function sendFitatuTestNotification() {
+  MailApp.sendEmail(fitatuNotificationRecipient_(), 'Fitatu Data Sync: test notification',
+    'This is a test of the email channel used to notify you about scheduled import failures.');
 }
 
 function startFitatuWithMyData() {
@@ -80,11 +143,24 @@ function promptFitatuRange() {
 
 function installFitatuTrigger() {
   const book = SpreadsheetApp.getActiveSpreadsheet();
+  fitatuNotificationRecipient_();
+  if (MailApp.getRemainingDailyQuota() < 1) throw new Error('FITATU_NOTIFICATION_QUOTA_EXHAUSTED');
   checkFitatuConnection();
-  const prior = ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === FITATU_SYNC_HANDLER);
-  PropertiesService.getScriptProperties().setProperty('FITATU_SHEET_ID', book.getId());
-  ScriptApp.newTrigger(FITATU_SYNC_HANDLER).timeBased().everyDays(1)
+  const handlers = [FITATU_SYNC_HANDLER, FITATU_HEALTH_HANDLER];
+  const prior = ScriptApp.getProjectTriggers().filter(t => handlers.includes(t.getHandlerFunction()));
+  const props = PropertiesService.getScriptProperties();
+  props.setProperty('FITATU_SHEET_ID', book.getId());
+  if (!props.getProperty('FITATU_SCHEDULE_INSTALLED_MS')) {
+    props.setProperty('FITATU_SCHEDULE_INSTALLED_MS', String(Date.now()));
+  }
+  const daily = ScriptApp.newTrigger(FITATU_SYNC_HANDLER).timeBased().everyDays(1)
     .atHour(8).inTimezone(FITATU_SOURCE_TZ).create();
+  try {
+    ScriptApp.newTrigger(FITATU_HEALTH_HANDLER).timeBased().everyHours(6).create();
+  } catch (error) {
+    ScriptApp.deleteTrigger(daily);
+    throw error;
+  }
   prior.forEach(trigger => ScriptApp.deleteTrigger(trigger));
 }
 
@@ -239,6 +315,26 @@ function prepareFitatuImport_(current, from, through, fetchDay) {
   return updated;
 }
 
+function fitatuHistoryBatch_(records, before, previous) {
+  if (!records.size) return [];
+  const first = [...records.keys()].sort()[0];
+  const next = day => {
+    const date = diaryDate(day);
+    date.setUTCDate(date.getUTCDate() + 1);
+    return date.toISOString().slice(0, 10);
+  };
+  const start = previous >= first && previous < before ? next(previous) : first;
+  const batch = [];
+  for (const [from, until] of [[start, before], [first, start]]) {
+    for (let day = from; day < until; day = next(day)) {
+      if (records.get(day)?.items.length) continue;
+      batch.push(day);
+      if (batch.length === FITATU_HISTORY_BATCH_SIZE) return batch;
+    }
+  }
+  return batch;
+}
+
 function runFitatuImport_(from, through, mode = 'Manual Apps Script') {
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(1000)) throw new Error('FITATU_IMPORT_ALREADY_RUNNING');
@@ -255,10 +351,28 @@ function runFitatuImport_(from, through, mode = 'Manual Apps Script') {
       if (!modeHeader.getValues()[0][0]) modeHeader.setValues([['Mode']]);
     }
     try {
-      const ledger = book.getSheetByName(LIVE_DAY_TAB) || book.insertSheet(LIVE_DAY_TAB);
+      const existingLedger = book.getSheetByName(LIVE_DAY_TAB);
+      const hasLiveHistory = props.getProperty('FITATU_LEDGER_INITIALIZED') === 'true'
+        || ['Live Daily', 'Live Diary Items'].some(name => book.getSheetByName(name)?.getLastRow() > 1);
+      if (hasLiveHistory && (!existingLedger || existingLedger.getLastRow() < 2)) {
+        throw new Error('FITATU_LIVE_LEDGER_MISSING');
+      }
+      const ledger = existingLedger || book.insertSheet(LIVE_DAY_TAB);
       if (!ledger.getLastRow()) ledger.appendRow(['Diary date', 'Normalized day JSON']);
       const current = readDayLedger_(ledger);
       const updated = prepareFitatuImport_(current, from, through, fetchFitatuDay_);
+      const history = mode === 'Scheduled'
+        ? fitatuHistoryBatch_(current, from, props.getProperty('FITATU_HISTORY_CURSOR')) : [];
+      const deferred = [];
+      for (const date of history) {
+        try {
+          const day = parseFitatuDay_(fetchFitatuDay_(date), date);
+          if (JSON.stringify(day).length > 45000) throw new Error('FITATU_DAY_TOO_LARGE');
+          updated.set(date, day);
+        } catch (_) {
+          deferred.push(date);
+        }
+      }
       const records = [...updated.entries()].sort(([a],[b]) => a.localeCompare(b));
       const rows = records.map(([date, day]) => [date, JSON.stringify(day)]);
       if (rows.some(([, json]) => json.length > 45000)) throw new Error('FITATU_DAY_TOO_LARGE');
@@ -269,6 +383,7 @@ function runFitatuImport_(from, through, mode = 'Manual Apps Script') {
       if (JSON.stringify([...readDayLedger_(ledger)]) !== JSON.stringify(records)) {
         throw new Error('FITATU_LEDGER_VERIFY_FAILED');
       }
+      props.setProperty('FITATU_LEDGER_INITIALIZED', 'true');
       writeNutritionTables_(book, updated, records[0][0], records[records.length - 1][0], 'Live ');
       const compact = book.getSheetByName('Report data');
       if (compact && book.getSheetByName('Targets')) {
@@ -280,6 +395,10 @@ function runFitatuImport_(from, through, mode = 'Manual Apps Script') {
         log.hideSheet();
         if (mode === 'First owner import') clearFitatuDemoRows_(book);
       }
+      for (const date of deferred) {
+        log.appendRow([new Date(), date, date, 'HISTORY_RECHECK_DEFERRED', 'Historical recheck']);
+      }
+      if (history.length) props.setProperty('FITATU_HISTORY_CURSOR', history.at(-1));
       log.appendRow([new Date(), from, through, 'SUCCESS', mode]);
     } catch (error) {
       const code = String(error?.message);
