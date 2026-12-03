@@ -29,4 +29,4 @@ Follow the upgrade section in the setup guide. Preserve the owner's Script Prope
 
 ## Finish acceptance
 
-When asked to verify the whole flow, run the manual import, repeat it, wait for the test trigger and confirm delivery of authorized test messages. Use a disposable private copy for controlled failure and recovery, then disable its triggers, remove credentials and move it to the Trash when authorized. Preserve the clean demo and leave the working MAIN workbook untouched. Retain redacted evidence in the release or PR.
+When asked to verify the whole flow, run the manual import, repeat it, wait for the test trigger and confirm delivery of authorized test messages. Use a disposable private copy for controlled failure and recovery, then disable its triggers, remove credentials and move it to the Trash when authorized. Run verification in the disposable private copy and preserve the original demo. Retain redacted evidence in the release or PR.
