@@ -11,7 +11,7 @@ Use the Fitatu Data Sync repository that accompanies this skill. Read `docs/setu
 
 1. Locate the synthetic Google Sheets template from the user's link or the release materials. When the source is ambiguous, ask for the template link. Copy the full workbook with **File → Make a copy**. Verify that the copy has a different spreadsheet ID, belongs to the intended account, and has private sharing before it receives diary data.
 2. Verify that the copy contains the visible reports, editable **Targets**, and hidden **Report data**. Open **Extensions → Apps Script** and confirm that the bound `Nutrition.gs` and `Sync.gs` files were copied from the same release. Install them if the owner started from a blank workbook. If another script would conflict, preserve it and resolve the conflict before running. Reload the copy, verify the **Fitatu Sync** menu and keep the synthetic rows intact.
-3. If the owner has approved Fitatu access, open **Project Settings → Script properties** for the copy and hand off there. The owner enters `FITATU_ACCESS_TOKEN`, `FITATU_USER_ID`, and any additional settings required by their access, such as `FITATU_API_SECRET` and `FITATU_APP_UUID`. Obtain a supported `FITATU_REFRESH_TOKEN` from the owner through the same screen for unattended sync with expiring access tokens. Explain the Sheets, external HTTP and trigger permissions listed in the setup guide. Let the owner complete the Google consent prompt and confirm completion without sharing values. Keep credentials out of the conversation, screenshots, logs and worksheet cells.
+3. If the owner has approved Fitatu access, open **Project Settings → Script properties** in the verified private copy. If the owner explicitly authorizes you to save existing credentials in that exact copy and a secure transfer is available, set `FITATU_ACCESS_TOKEN`, `FITATU_USER_ID`, and the required extras such as `FITATU_REFRESH_TOKEN`, `FITATU_API_SECRET` and `FITATU_APP_UUID` yourself. Otherwise, hand off at that screen for the owner to enter the values. Explain the Google permissions and hand off required consent. Keep values out of the conversation, screenshots, logs and cells. Resume all remaining setup and verification yourself after the required approval.
 4. If the owner still needs Fitatu access, finish preparing the copy and point them to the access prerequisite in the setup guide. Resume when they confirm they have saved approved credentials.
 
 ## Import and verify
@@ -26,3 +26,7 @@ If properties are missing or rejected, reopen the copy's settings for the owner.
 ## Upgrade an existing copy to v0.2
 
 Follow the upgrade section in the setup guide. Preserve the owner's Script Properties, Targets values and stored diary. After the owner approves the additional Google permissions, reinstall the schedule and verify both recurring triggers. Treat a successful test email and a verified failure/recovery cycle as separate checks.
+
+## Finish acceptance
+
+When asked to verify the whole flow, run the manual import, repeat it, wait for the test trigger and confirm delivery of authorized test messages. Use a disposable private copy for controlled failure and recovery, then disable its triggers, remove credentials and move it to the Trash when authorized. Preserve the clean demo and leave the working MAIN workbook untouched. Retain redacted evidence in the release or PR.
