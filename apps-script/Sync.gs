@@ -4,12 +4,37 @@ const FITATU_SYNC_HANDLER = 'syncFitatuDaily';
 
 function onOpen() {
   SpreadsheetApp.getUi().createMenu('Fitatu Sync')
+    .addItem('Load example data', 'loadFitatuExample')
+    .addSeparator()
     .addItem('Check connection', 'checkFitatuConnection')
     .addItem('Import recent days', FITATU_SYNC_HANDLER)
     .addItem('Import date range', 'promptFitatuRange')
     .addSeparator()
     .addItem('Enable daily import', 'installFitatuTrigger')
     .addToUi();
+}
+
+function loadFitatuExample() {
+  const book = SpreadsheetApp.getActiveSpreadsheet();
+  if (!book) throw new Error('FITATU_SPREADSHEET_REQUIRED');
+  const data = [
+    ['2026-12-27', 'Breakfast', 'Oats', 70, true, 260, 9, 5, 43, 7],
+    ['2026-12-27', 'Lunch', 'Chickpeas', 180, false, 290, 15, 5, 48, 13],
+    ['2026-12-28', 'Dinner', 'Lentil soup', 320, true, 310, 18, 6, 46, 12],
+    ['2026-12-29', 'Breakfast', 'Plain tea', 200, true, 0, 0, 0, 0, 0],
+    ['2027-01-01', 'Lunch', 'Rice bowl', 275, true, 440, 14, 12, 66, null],
+    ['2027-01-01', 'Snack', 'Apple', 160, false, 85, 0, 0, 23, 4],
+    ['2027-01-02', 'Dinner', 'Bean stew', 280, true, 360, 20, 8, 51, 15]
+  ];
+  const observations = new Map();
+  for (const [date, meal, name, weight, eaten, energy, protein, fat, carbohydrate, fiber] of data) {
+    if (!observations.has(date)) observations.set(date, {date, items: []});
+    observations.get(date).items.push({
+      meal, name, weight, planned: true, eaten, energy, protein, fat, carbohydrate, fiber
+    });
+  }
+  writeNutritionTables_(book, observations, '2026-12-27', '2027-01-02', 'Example ');
+  book.toast('Example reports updated');
 }
 
 function recentFitatuRange_() {
@@ -158,7 +183,7 @@ function runFitatuImport_(from, through) {
       if (JSON.stringify([...readDayLedger_(ledger)]) !== JSON.stringify(records)) {
         throw new Error('FITATU_LEDGER_VERIFY_FAILED');
       }
-      writeLiveReports_(book, updated, records[0][0], records[records.length - 1][0]);
+      writeNutritionTables_(book, updated, records[0][0], records[records.length - 1][0], 'Live ');
       log.appendRow([new Date(), from, through, 'SUCCESS']);
     } catch (error) {
       const code = String(error?.message);
@@ -189,7 +214,7 @@ function ensureRows_(sheet, count) {
   if (missing > 0) sheet.insertRowsAfter(sheet.getMaxRows(), missing);
 }
 
-function writeLiveReports_(book, observations, from, through) {
+function writeNutritionTables_(book, observations, from, through, prefix) {
   const reports = nutritionReports(observations, from, through);
   const metrics = PLAN_GROUPS.flatMap(group => NUTRIENTS.map(metric => [group, metric]));
   const labels = metrics.map(([group, metric]) => group + ' ' + metric);
@@ -198,12 +223,12 @@ function writeLiveReports_(book, observations, from, through) {
       day.date, safeSheetText_(item.meal), safeSheetText_(item.name), item.weight,
       item.planned, item.eaten, ...NUTRIENTS.map(metric => item[metric])
     ]));
-  writeReportTable_(book, 'Live Diary Items', ['Diary date', 'Meal', 'Item', 'Portion g', 'Planned', 'Eaten',
+  writeReportTable_(book, prefix + 'Diary Items', ['Diary date', 'Meal', 'Item', 'Portion g', 'Planned', 'Eaten',
     'kcal', 'protein g', 'fat g', 'carbs g', 'fibre g'], liveDetail);
-  writeReportTable_(book, 'Live Daily', ['Diary date', 'Status', ...labels],
+  writeReportTable_(book, prefix + 'Daily', ['Diary date', 'Status', ...labels],
     reports.daily.map(row => [row.date, row.status, ...metrics.map(([g,m]) => row[g][m])]));
   for (const name of ['Weekly', 'Monthly', 'Quarterly', 'Yearly']) {
-    writeReportTable_(book, 'Live ' + name,
+    writeReportTable_(book, prefix + name,
       ['Period', 'Calendar days', ...labels.map(s => s + ' average'), ...labels.map(s => s + ' days')],
       reports[name.toLowerCase()].map(row => [row.period, row.calendarDays,
         ...metrics.map(([g,m]) => row[g][m].average), ...metrics.map(([g,m]) => row[g][m].observedDays)]));
@@ -224,7 +249,7 @@ function writeReportTable_(book, name, headers, rows) {
   range.setValues(values);
   if (oldCount > values.length) sheet.getRange(values.length + 1, 1, oldCount - values.length, headers.length).clearContent();
   sheet.setFrozenRows(1);
-  if (name !== 'Live Diary Items' && rows.length) {
+  if (!name.endsWith('Diary Items') && rows.length) {
     sheet.getRange(2, 3, rows.length, NUTRIENTS.length * PLAN_GROUPS.length).setNumberFormat('0.00');
   }
   range.setBackgrounds(values.map((row, i) => row.map(() =>

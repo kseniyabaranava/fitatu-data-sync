@@ -110,7 +110,7 @@ function mockRuntime(fetchDay) {
     },
     testFetch: fetchDay
   });
-  const api = vm.runInContext(src + '\nfetchFitatuDay_=testFetch; ({runFitatuImport_, installFitatuTrigger, recentFitatuRange_})',ctx);
+  const api = vm.runInContext(src + '\nfetchFitatuDay_=testFetch; ({runFitatuImport_, installFitatuTrigger, recentFitatuRange_, loadFitatuExample})',ctx);
   return {api, sheets, triggers, failReportRead: flag => {verifyFailure=flag;}};
 }
 
@@ -147,4 +147,22 @@ test('installing the daily trigger twice keeps only one and selects completed da
   assert.equal(triggers.length,1);
   assert.equal(triggers[0].getHandlerFunction(),'syncFitatuDaily');
   assert.equal(api.recentFitatuRange_().join(','),'2026-11-27,2026-12-03');
+});
+
+
+test('the example is repeatable and leaves live reports and sync history unchanged', () => {
+  const state = mockRuntime(() => day(food('a', true)));
+  state.api.runFitatuImport_('2026-12-03','2026-12-03');
+  const liveSnapshot = JSON.stringify(state.sheets.get('Live Daily').cells);
+  const runsSnapshot = JSON.stringify(state.sheets.get('Sync Runs').cells);
+  state.api.loadFitatuExample();
+  const examples = JSON.stringify(state.sheets.get('Example Daily').cells);
+  state.api.loadFitatuExample();
+  assert.equal(JSON.stringify(state.sheets.get('Example Daily').cells),examples);
+  assert.equal(JSON.stringify(state.sheets.get('Live Daily').cells),liveSnapshot);
+  assert.equal(JSON.stringify(state.sheets.get('Sync Runs').cells),runsSnapshot);
+  assert.equal(state.sheets.get('Example Daily').cells[1][2],550);
+  assert.equal(state.sheets.get('Example Daily').cells[1][7],260);
+  assert.equal(state.sheets.get('Example Yearly').cells.length,3);
+  assert.equal(state.sheets.get('Example Diary Items').cells.length,8);
 });

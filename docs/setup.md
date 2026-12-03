@@ -4,6 +4,10 @@
 
 The workbook has a fictional diary and example reports. A connected import creates separate Live tabs and a Sync Runs journal. Keep the connected copy private. Planned totals reflect entries in the diary. Eaten totals include only entries explicitly marked eaten in Fitatu. A separate generated meal suggestion is outside the diary totals.
 
+## Run the example
+
+After adding the two script files and reloading the workbook, choose **Fitatu Sync → Load example data**. This option creates or refreshes the Example tabs. It uses no Fitatu account, no network requests and no changes to Live tabs or Sync Runs.
+
 ## Install
 
 1. Make a private copy of the workbook. Open **Extensions → Apps Script** and add `Nutrition.gs` and `Sync.gs`.
