@@ -1,0 +1,15 @@
+name: Bug
+description: Record an observed failure using synthetic examples
+body:
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Environment and reproduction steps
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Expected and observed result, requirement and regression check
+    validations:
+      required: true

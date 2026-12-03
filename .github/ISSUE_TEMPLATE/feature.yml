@@ -1,0 +1,15 @@
+name: Feature or task
+description: Define work and acceptance criteria
+body:
+  - type: textarea
+    id: scope
+    attributes:
+      label: Goal and scope
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Requirements, dependencies and acceptance checks
+    validations:
+      required: true
