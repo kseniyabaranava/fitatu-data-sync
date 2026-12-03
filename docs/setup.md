@@ -1,6 +1,6 @@
 # Owner setup
 
-The workbook has a fictional diary and example reports. A connected import creates separate Live tabs and a Sync Runs journal. Keep the connected copy private.
+The workbook has a fictional diary and example reports. A connected import creates separate Live tabs and a Sync Runs journal. Keep the connected copy private. Planned totals reflect entries in the diary. Eaten totals include only entries explicitly marked eaten in Fitatu. A separate generated meal suggestion is outside the diary totals.
 
 ## Install
 

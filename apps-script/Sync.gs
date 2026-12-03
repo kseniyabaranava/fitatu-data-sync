@@ -224,7 +224,12 @@ function writeReportTable_(book, name, headers, rows) {
   range.setValues(values);
   if (oldCount > values.length) sheet.getRange(values.length + 1, 1, oldCount - values.length, headers.length).clearContent();
   sheet.setFrozenRows(1);
-  sheet.getRange(1, 1, 1, headers.length).setFontWeight('bold').setBackground('#e8eff5');
+  if (name !== 'Live Diary Items' && rows.length) {
+    sheet.getRange(2, 3, rows.length, NUTRIENTS.length * PLAN_GROUPS.length).setNumberFormat('0.00');
+  }
+  range.setBackgrounds(values.map((row, i) => row.map(() =>
+    i === 0 ? '#dceaf7' : i % 2 === 0 ? '#f2f8fd' : '#ffffff')));
+  sheet.getRange(1, 1, 1, headers.length).setFontWeight('bold');
   SpreadsheetApp.flush();
   if (JSON.stringify(range.getValues()) !== JSON.stringify(values.map(row => row.map(v => typeof v === 'string' && /^'[=+@-]/.test(v.trimStart()) ? v.slice(1) : v ?? '')))) {
     throw new Error('FITATU_REPORT_VERIFY_FAILED');

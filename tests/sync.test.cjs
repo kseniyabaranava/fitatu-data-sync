@@ -36,3 +36,115 @@ test('repeating a range is stable and failed inputs leave the snapshot intact', 
   assert.equal(first.has('2026-12-02'), false);
   assert.equal(first.get('2026-12-03').items.length, 1);
 });
+
+function mockRuntime(fetchDay) {
+  const sheets = new Map(), props = new Map(), triggers = [];
+  let verifyFailure = false;
+  function sheet(name) {
+    const cells = [];
+    let frozen = 0;
+    return {
+      getLastRow: () => cells.length,
+      getMaxRows: () => 1000,
+      setFrozenRows: value => { frozen = value; },
+      getFrozenRows: () => frozen,
+      appendRow: values => cells.push([...values]),
+      getRange(row, col, many, width) {
+        const r = row - 1, c = col - 1;
+        const range = {
+          setNumberFormat: () => range,
+          setFontWeight: () => range,
+          setBackgrounds: () => range,
+          setValues(values) {
+            for (let i = 0; i < many; i++) {
+              if (!cells[r+i]) cells[r+i] = [];
+              for (let j = 0; j < width; j++) {
+                const value = values[i][j];
+                cells[r+i][c+j] = typeof value === 'string' && value.startsWith("'")
+                  ? value.slice(1) : value ?? '';
+              }
+            }
+          },
+          clearContent() {
+            for (let i = 0; i < many; i++) if (cells[r+i]) cells[r+i].splice(c,width);
+          },
+          getValues() {
+            if (verifyFailure && name === 'Live Weekly') throw new Error('test readback failure');
+            return Array.from({length:many},(_,i) =>
+              Array.from({length:width},(_,j) => cells[r+i]?.[c+j] ?? ''));
+          }
+        };
+        return range;
+      },
+      cells
+    };
+  }
+  const book = {
+    getId: () => 'copy',
+    getSheetByName: name => sheets.get(name),
+    toast: () => {},
+    insertSheet(name) {
+      const next = sheet(name);
+      sheets.set(name,next);
+      return next;
+    }
+  };
+  const ctx = vm.createContext({
+    SpreadsheetApp: {getActiveSpreadsheet: () => book, flush: () => {}},
+    PropertiesService: {getScriptProperties: () => ({
+      getProperty: key => props.get(key), setProperty: (key,value) => props.set(key,value)
+    })},
+    LockService: {getScriptLock: () => ({tryLock: () => true, releaseLock: () => {}})},
+    Utilities: {formatDate: () => '2026-12-04'},
+    ScriptApp: {
+      getProjectTriggers: () => [...triggers],
+      deleteTrigger: trigger => triggers.splice(triggers.indexOf(trigger),1),
+      newTrigger(handler) {
+        const builder = {
+          timeBased: () => builder, everyDays: () => builder, atHour: () => builder,
+          inTimezone: () => builder,
+          create: () => triggers.push({getHandlerFunction: () => handler})
+        };
+        return builder;
+      }
+    },
+    testFetch: fetchDay
+  });
+  const api = vm.runInContext(src + '\nfetchFitatuDay_=testFetch; ({runFitatuImport_, installFitatuTrigger, recentFitatuRange_})',ctx);
+  return {api, sheets, triggers, failReportRead: flag => {verifyFailure=flag;}};
+}
+
+test('live workflow keeps example sheets separate and verifies a repeatable import', () => {
+  const state = mockRuntime(key => key === '2026-12-03' ? day(food('a', true),food('b', false)) : day());
+  const {sheets, api} = state;
+  api.runFitatuImport_('2026-12-02','2026-12-03');
+  const snapshot = JSON.stringify(sheets.get('Live Daily').cells);
+  api.runFitatuImport_('2026-12-02','2026-12-03');
+  assert.equal(JSON.stringify(sheets.get('Live Daily').cells),snapshot);
+  assert.equal(sheets.get('Live Day Records').cells.length,3);
+  assert.equal(sheets.get('Live Diary Items').cells.length,3);
+  assert.equal(sheets.get('Live Daily').cells[2][2],200);
+  assert.equal(sheets.get('Live Daily').cells[2][7],100);
+  assert.equal(sheets.has('Diary Items'),false);
+  assert.equal(sheets.get('Sync Runs').cells.at(-1)[3],'SUCCESS');
+});
+
+test('readback failure is recorded and retry rebuilds reports from saved dates', () => {
+  const state = mockRuntime(() => day(food('a',true)));
+  state.failReportRead(true);
+  assert.throws(() => state.api.runFitatuImport_('2026-12-03','2026-12-03'),/CHECK_SYNC_RUNS/);
+  assert.equal(state.sheets.get('Sync Runs').cells.at(-1)[3],'IMPORT_FAILED');
+  state.failReportRead(false);
+  state.api.runFitatuImport_('2026-12-03','2026-12-03');
+  assert.equal(state.sheets.get('Live Day Records').cells.length,2);
+  assert.equal(state.sheets.get('Sync Runs').cells.at(-1)[3],'SUCCESS');
+});
+
+test('installing the daily trigger twice keeps only one and selects completed days', () => {
+  const {api,triggers} = mockRuntime(() => day());
+  api.installFitatuTrigger();
+  api.installFitatuTrigger();
+  assert.equal(triggers.length,1);
+  assert.equal(triggers[0].getHandlerFunction(),'syncFitatuDaily');
+  assert.equal(api.recentFitatuRange_().join(','),'2026-11-27,2026-12-03');
+});
