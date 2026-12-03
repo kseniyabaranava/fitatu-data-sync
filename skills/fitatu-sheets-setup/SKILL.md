@@ -1,0 +1,24 @@
+---
+name: fitatu-sheets-setup
+description: Set up a private copy of the Fitatu Data Sync Google Sheets template, install its Apps Script, and verify the first and repeated owner imports. Use when someone wants an agent to move from the synthetic demo to their own Fitatu diary.
+---
+
+# Fitatu Sheets setup
+
+Use the Fitatu Data Sync repository that accompanies this skill. Read `docs/setup.md` for current setup steps and the provider-access prerequisite. The synthetic workbook is ready to browse independently of live setup.
+
+## Prepare the private copy
+
+1. Locate the synthetic Google Sheets template from the user's link or the release materials. When the source is ambiguous, ask for the template link. Copy the full workbook with **File → Make a copy** or the connected Drive copy action. Verify that the copy has a different spreadsheet ID, belongs to the intended account, and has private sharing before it receives diary data.
+2. Verify that the copy contains the visible report tabs, editable **Targets**, and hidden **Report data**. In the copy, open **Extensions → Apps Script** and inspect the bound project. Install or update `apps-script/Nutrition.gs` and `apps-script/Sync.gs` from the same revision. If another script is already present and would conflict, preserve it and resolve the conflict before running. Save, reload the copy, and verify the **Fitatu Sync** menu. Keep the synthetic rows intact.
+3. If the owner has approved Fitatu access, open **Project Settings → Script properties** for the copy and hand off there. The owner enters `FITATU_ACCESS_TOKEN`, `FITATU_USER_ID`, and any additional settings required by their access, such as `FITATU_API_SECRET` and `FITATU_APP_UUID`. Obtain a supported `FITATU_REFRESH_TOKEN` from the owner through the same screen for unattended sync with expiring access tokens. Let the owner complete any Google authorization prompt and confirm completion without sharing values. Keep credentials out of the conversation, screenshots, logs and worksheet cells.
+4. If the owner still needs Fitatu access, finish preparing the copy and point them to the access prerequisite in the setup guide. Resume when they confirm they have saved approved credentials.
+
+## Import and verify
+
+1. Run **Fitatu Sync → Start with my data**. The first run covers the seven completed diary days. Let the command switch the dashboards and clear demo rows after verifying the live reports. If the command fails, keep the example in place and inspect the error before retrying.
+2. Inspect **Sync Runs** through a bounded Sheets read or via **View → Hidden sheets → Sync Runs**. Confirm `SUCCESS` with mode `First owner import`. Check **Daily** for the expected date range, retained calorie goal and eaten totals. Use **Targets** for owner-approved values and leave the demo defaults identifiable until the owner supplies replacements.
+3. Run **Import recent days** again. Check that the selected dates are unique in **Live Day Records** and that the second run is recorded as `SUCCESS`. Report date coverage, row count and status without quoting diary contents.
+4. After the manual checks pass, enable daily import under the owner's Google account unless they asked for a manual-only setup. Confirm one `syncFitatuDaily` trigger. Use the one-time scheduled test to verify an actual time-driven execution. Confirm the journal row `Scheduled probe` and report separately whether the recurring trigger is installed and whether any scheduled run succeeded.
+
+If properties are missing or rejected, reopen the copy's settings for the owner. For an HTTP 500, inspect the Apps Script execution status, retry once if appropriate, then report a persistent provider or network failure. The known cloud failure is not proof of a successful import. Report the last completed step and the remaining blocker.
