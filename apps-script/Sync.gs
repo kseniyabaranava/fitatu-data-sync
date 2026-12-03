@@ -1,6 +1,7 @@
 const FITATU_SOURCE_TZ = 'Europe/Warsaw';
 const LIVE_DAY_TAB = 'Live Day Records';
 const FITATU_SYNC_HANDLER = 'syncFitatuDaily';
+const FITATU_PROBE_HANDLER = 'runFitatuScheduledProbe';
 
 function onOpen() {
   SpreadsheetApp.getUi().createMenu('Fitatu Sync')
@@ -10,6 +11,7 @@ function onOpen() {
     .addItem('Import recent days', FITATU_SYNC_HANDLER)
     .addItem('Import date range', 'promptFitatuRange')
     .addSeparator()
+    .addItem('Test scheduled import in 1 minute', 'scheduleFitatuProbe')
     .addItem('Enable daily import', 'installFitatuTrigger')
     .addToUi();
 }
@@ -74,6 +76,28 @@ function installFitatuTrigger() {
     .atHour(8).inTimezone(FITATU_SOURCE_TZ).create();
   PropertiesService.getScriptProperties().setProperty('FITATU_SHEET_ID', book.getId());
   prior.forEach(trigger => ScriptApp.deleteTrigger(trigger));
+}
+
+function scheduleFitatuProbe() {
+  const book = SpreadsheetApp.getActiveSpreadsheet();
+  checkFitatuConnection();
+  const prior = ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === FITATU_PROBE_HANDLER);
+  PropertiesService.getScriptProperties().setProperty('FITATU_SHEET_ID', book.getId());
+  ScriptApp.newTrigger(FITATU_PROBE_HANDLER).timeBased().after(60 * 1000).create();
+  prior.forEach(trigger => ScriptApp.deleteTrigger(trigger));
+  book.toast('One-time scheduled test queued. Check Sync Runs.');
+}
+
+function runFitatuScheduledProbe(event) {
+  if (event?.triggerUid == null) throw new Error('FITATU_PROBE_REQUIRES_TRIGGER');
+  try {
+    runFitatuImport_(...recentFitatuRange_(), 'Scheduled probe');
+  } finally {
+    const trigger = ScriptApp.getProjectTriggers().find(t =>
+      t.getHandlerFunction() === FITATU_PROBE_HANDLER &&
+      t.getUniqueId() === String(event.triggerUid));
+    if (trigger) ScriptApp.deleteTrigger(trigger);
+  }
 }
 
 function fetchFitatuDay_(date) {

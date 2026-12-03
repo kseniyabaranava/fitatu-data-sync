@@ -40,6 +40,7 @@ test('repeating a range is stable and failed inputs leave the snapshot intact', 
 function mockRuntime(fetchDay) {
   const sheets = new Map(), props = new Map(), triggers = [];
   let verifyFailure = false;
+  let nextTrigger = 0;
   function sheet(name) {
     const cells = [];
     let frozen = 0;
@@ -100,17 +101,20 @@ function mockRuntime(fetchDay) {
       getProjectTriggers: () => [...triggers],
       deleteTrigger: trigger => triggers.splice(triggers.indexOf(trigger),1),
       newTrigger(handler) {
+        let delay;
+        const id = String(++nextTrigger);
         const builder = {
           timeBased: () => builder, everyDays: () => builder, atHour: () => builder,
           inTimezone: () => builder,
-          create: () => triggers.push({getHandlerFunction: () => handler})
+          after: milliseconds => {delay = milliseconds; return builder;},
+          create: () => triggers.push({getHandlerFunction: () => handler, getUniqueId: () => id, delay})
         };
         return builder;
       }
     },
     testFetch: fetchDay
   });
-  const api = vm.runInContext(src + '\nfetchFitatuDay_=testFetch; ({runFitatuImport_, installFitatuTrigger, recentFitatuRange_, loadFitatuExample, syncFitatuDaily})',ctx);
+  const api = vm.runInContext(src + '\nfetchFitatuDay_=testFetch; ({runFitatuImport_, installFitatuTrigger, recentFitatuRange_, loadFitatuExample, syncFitatuDaily, scheduleFitatuProbe, runFitatuScheduledProbe})',ctx);
   return {api, sheets, triggers, failReportRead: flag => {verifyFailure=flag;}};
 }
 
@@ -177,4 +181,21 @@ test('a trigger event is recorded as scheduled and a synchronous run as manual',
   assert.equal(runs[1][4],'Manual Apps Script');
   assert.equal(runs[2][4],'Scheduled');
   assert.equal(runs[2][3],'SUCCESS');
+});
+
+
+test('the one-time probe logs its trigger execution and leaves the daily trigger intact', () => {
+  const {api,sheets,triggers} = mockRuntime(() => day());
+  api.installFitatuTrigger();
+  api.scheduleFitatuProbe();
+  api.scheduleFitatuProbe();
+  assert.throws(() => api.runFitatuScheduledProbe(), /REQUIRES_TRIGGER/);
+  const probe = triggers.find(t => t.getHandlerFunction() === 'runFitatuScheduledProbe');
+  assert.equal(probe.delay,60000);
+  assert.equal(triggers.length,2);
+  api.runFitatuScheduledProbe({triggerUid:probe.getUniqueId()});
+  assert.equal(sheets.get('Sync Runs').cells.at(-1)[3],'SUCCESS');
+  assert.equal(sheets.get('Sync Runs').cells.at(-1)[4],'Scheduled probe');
+  assert.equal(triggers.length,1);
+  assert.equal(triggers[0].getHandlerFunction(),'syncFitatuDaily');
 });
