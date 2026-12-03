@@ -2,11 +2,12 @@
 
 A Google Sheets project for tracking diary nutrition over time. The first release is planned to let an owner connect Fitatu in their own spreadsheet, run a daily import, and compare planned and eaten energy, protein, fat, carbohydrates and fibre. Public development and examples use synthetic data.
 
-The repository currently contains the project workflow and CI. Setup instructions will be added after the connection works from a clean owner installation.
+The development build includes calendar reports and an Apps Script importer. The live connection and scheduled execution still require verification from a clean owner installation. See the [owner setup draft](docs/setup.md).
 
 Run the repository checks locally:
 
 ```sh
 python3 -B -m unittest discover -s tests
-python3 scripts/check_publication.py
+node --test tests/*.test.cjs
+python3 scripts/check_publication.py --history
 ```

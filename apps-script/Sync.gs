@@ -1,0 +1,232 @@
+const FITATU_SOURCE_TZ = 'Europe/Warsaw';
+const LIVE_DAY_TAB = 'Live Day Records';
+const FITATU_SYNC_HANDLER = 'syncFitatuDaily';
+
+function onOpen() {
+  SpreadsheetApp.getUi().createMenu('Fitatu Sync')
+    .addItem('Check connection', 'checkFitatuConnection')
+    .addItem('Import recent days', FITATU_SYNC_HANDLER)
+    .addItem('Import date range', 'promptFitatuRange')
+    .addSeparator()
+    .addItem('Enable daily import', 'installFitatuTrigger')
+    .addToUi();
+}
+
+function recentFitatuRange_() {
+  const today = Utilities.formatDate(new Date(), FITATU_SOURCE_TZ, 'yyyy-MM-dd');
+  const end = diaryDate(today);
+  end.setUTCDate(end.getUTCDate() - 1);
+  const start = new Date(end);
+  start.setUTCDate(start.getUTCDate() - 6);
+  return [start, end].map(date => date.toISOString().slice(0, 10));
+}
+
+function checkFitatuConnection() {
+  const [, date] = recentFitatuRange_();
+  parseFitatuDay_(fetchFitatuDay_(date), date);
+  SpreadsheetApp.getActiveSpreadsheet().toast('Fitatu connection verified');
+}
+
+function syncFitatuDaily() {
+  runFitatuImport_(...recentFitatuRange_());
+}
+
+function promptFitatuRange() {
+  const ui = SpreadsheetApp.getUi();
+  const response = ui.prompt('Import a date range', 'Enter two diary dates: YYYY-MM-DD YYYY-MM-DD', ui.ButtonSet.OK_CANCEL);
+  if (response.getSelectedButton() !== ui.Button.OK) return;
+  const dates = response.getResponseText().trim().split(/\s+/);
+  if (dates.length !== 2) throw new Error('ENTER_TWO_DIARY_DATES');
+  runFitatuImport_(...dates);
+}
+
+function installFitatuTrigger() {
+  const book = SpreadsheetApp.getActiveSpreadsheet();
+  checkFitatuConnection();
+  const prior = ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === FITATU_SYNC_HANDLER);
+  ScriptApp.newTrigger(FITATU_SYNC_HANDLER).timeBased().everyDays(1)
+    .atHour(8).inTimezone(FITATU_SOURCE_TZ).create();
+  PropertiesService.getScriptProperties().setProperty('FITATU_SHEET_ID', book.getId());
+  prior.forEach(trigger => ScriptApp.deleteTrigger(trigger));
+}
+
+function fetchFitatuDay_(date) {
+  diaryDate(date);
+  const props = PropertiesService.getScriptProperties();
+  const token = props.getProperty('FITATU_ACCESS_TOKEN');
+  const user = props.getProperty('FITATU_USER_ID');
+  if (!token || !/^\d+$/.test(user || '')) throw new Error('FITATU_CONNECTION_REQUIRED');
+  const headers = {
+    accept: 'application/json; version=v3',
+    Authorization: 'Bearer ' + token,
+    'API-Cluster': 'en-gb' + user,
+    'api-key': props.getProperty('FITATU_API_KEY') || 'FITATU-MOBILE-APP',
+    'app-locale': 'en_GB',
+    'app-location-country': 'UNKNOWN',
+    'app-os': 'FITATU-WEB',
+    'app-searchlocale': '',
+    'app-storagelocale': 'en_GB',
+    'app-timezone': FITATU_SOURCE_TZ,
+    'app-version': props.getProperty('FITATU_APP_VERSION') || '4.7.3',
+    'app-uuid': props.getProperty('FITATU_APP_UUID') || Utilities.getUuid()
+  };
+  const secret = props.getProperty('FITATU_API_SECRET');
+  if (secret) headers['api-secret'] = secret;
+  let response;
+  try {
+    response = UrlFetchApp.fetch('https://en-gb.fitatu.com/api/diet-and-activity-plan/' + user + '/day/' + date,
+      {headers, muteHttpExceptions: true, followRedirects: false});
+  } catch (_) {
+    throw new Error('FITATU_NETWORK_ERROR');
+  }
+  const status = response.getResponseCode();
+  if (status === 401 || status === 403) throw new Error('FITATU_RECONNECT_REQUIRED');
+  if (status !== 200) throw new Error('FITATU_HTTP_' + status);
+  try {
+    return JSON.parse(response.getContentText());
+  } catch (_) {
+    throw new Error('FITATU_INVALID_JSON');
+  }
+}
+
+function parseFitatuDay_(payload, date) {
+  if (payload?.date && payload.date !== date) throw new Error('FITATU_DATE_MISMATCH');
+  const diary = payload?.dietPlan;
+  if (!diary || typeof diary !== 'object' || Array.isArray(diary)) throw new Error('FITATU_INVALID_DIARY');
+  const seen = new Set();
+  const items = [];
+  for (const [meal, detail] of Object.entries(diary)) {
+    if (!Array.isArray(detail?.items)) throw new Error('FITATU_INVALID_MEAL');
+    for (const raw of detail.items) {
+      if (typeof raw?.name !== 'string') throw new Error('FITATU_INVALID_ITEM');
+      const id = raw.planDayDietItemId == null ? null : String(raw.planDayDietItemId);
+      if (id && seen.has(id)) throw new Error('FITATU_DUPLICATE_SOURCE_ID');
+      if (id) seen.add(id);
+      const item = {id, meal, name: raw.name, planned: true,
+        eaten: typeof raw.eaten === 'boolean' ? raw.eaten : null};
+      for (const metric of [...NUTRIENTS, 'weight']) {
+        const value = raw[metric];
+        if (value == null || value === '') {
+          item[metric] = null;
+        } else {
+          const number = typeof value === 'string' || typeof value === 'number' ? Number(value) : NaN;
+          if (!Number.isFinite(number) || number < 0) throw new Error('FITATU_INVALID_NUTRIENT');
+          item[metric] = number;
+        }
+      }
+      items.push(item);
+    }
+  }
+  return {date, items};
+}
+
+function prepareFitatuImport_(current, from, through, fetchDay) {
+  const start = diaryDate(from), end = diaryDate(through);
+  if (end < start || (end - start) / 86400000 >= 31) throw new Error('FITATU_RANGE_LIMIT_31_DAYS');
+  const updated = new Map(current);
+  for (let cursor = new Date(start); cursor <= end; cursor.setUTCDate(cursor.getUTCDate() + 1)) {
+    const key = cursor.toISOString().slice(0, 10);
+    const day = parseFitatuDay_(fetchDay(key), key);
+    if (!day.items.length && updated.get(key)?.items.length) throw new Error('FITATU_EMPTY_OVERWRITE_CONFLICT');
+    updated.set(key, day);
+  }
+  return updated;
+}
+
+function runFitatuImport_(from, through) {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(1000)) throw new Error('FITATU_IMPORT_ALREADY_RUNNING');
+  try {
+    const props = PropertiesService.getScriptProperties();
+    const id = props.getProperty('FITATU_SHEET_ID');
+    const book = SpreadsheetApp.getActiveSpreadsheet() || (id ? SpreadsheetApp.openById(id) : null);
+    if (!book) throw new Error('FITATU_SPREADSHEET_REQUIRED');
+    const log = book.getSheetByName('Sync Runs') || book.insertSheet('Sync Runs');
+    if (!log.getLastRow()) log.appendRow(['Timestamp', 'From', 'Through', 'Status']);
+    try {
+      const ledger = book.getSheetByName(LIVE_DAY_TAB) || book.insertSheet(LIVE_DAY_TAB);
+      if (!ledger.getLastRow()) ledger.appendRow(['Diary date', 'Normalized day JSON']);
+      const current = readDayLedger_(ledger);
+      const updated = prepareFitatuImport_(current, from, through, fetchFitatuDay_);
+      const records = [...updated.entries()].sort(([a],[b]) => a.localeCompare(b));
+      const rows = records.map(([date, day]) => [date, JSON.stringify(day)]);
+      if (rows.some(([, json]) => json.length > 45000)) throw new Error('FITATU_DAY_TOO_LARGE');
+      ensureRows_(ledger, rows.length + 1);
+      ledger.getRange(2, 1, rows.length, 1).setNumberFormat('@');
+      ledger.getRange(2, 1, rows.length, 2).setValues(rows);
+      SpreadsheetApp.flush();
+      if (JSON.stringify([...readDayLedger_(ledger)]) !== JSON.stringify(records)) {
+        throw new Error('FITATU_LEDGER_VERIFY_FAILED');
+      }
+      writeLiveReports_(book, updated, records[0][0], records[records.length - 1][0]);
+      log.appendRow([new Date(), from, through, 'SUCCESS']);
+    } catch (error) {
+      const code = String(error?.message);
+      log.appendRow([new Date(), from, through, /^FITATU_[A-Z0-9_]+$/.test(code) ? code : 'IMPORT_FAILED']);
+      throw new Error('FITATU_IMPORT_FAILED_CHECK_SYNC_RUNS');
+    }
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function readDayLedger_(sheet) {
+  const map = new Map();
+  if (sheet.getLastRow() < 2) return map;
+  const rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, 2).getValues();
+  for (const [date, raw] of rows) {
+    if (date === '' && raw === '') continue;
+    diaryDate(date);
+    const value = JSON.parse(raw);
+    if (map.has(date) || value.date !== date || !Array.isArray(value.items)) throw new Error('FITATU_INVALID_LEDGER');
+    map.set(date, value);
+  }
+  return map;
+}
+
+function ensureRows_(sheet, count) {
+  const missing = count - sheet.getMaxRows();
+  if (missing > 0) sheet.insertRowsAfter(sheet.getMaxRows(), missing);
+}
+
+function writeLiveReports_(book, observations, from, through) {
+  const reports = nutritionReports(observations, from, through);
+  const metrics = PLAN_GROUPS.flatMap(group => NUTRIENTS.map(metric => [group, metric]));
+  const labels = metrics.map(([group, metric]) => group + ' ' + metric);
+  const liveDetail = [...observations.values()].sort((a,b) => a.date.localeCompare(b.date))
+    .flatMap(day => day.items.map(item => [
+      day.date, safeSheetText_(item.meal), safeSheetText_(item.name), item.weight,
+      item.planned, item.eaten, ...NUTRIENTS.map(metric => item[metric])
+    ]));
+  writeReportTable_(book, 'Live Diary Items', ['Diary date', 'Meal', 'Item', 'Portion g', 'Planned', 'Eaten',
+    'kcal', 'protein g', 'fat g', 'carbs g', 'fibre g'], liveDetail);
+  writeReportTable_(book, 'Live Daily', ['Diary date', 'Status', ...labels],
+    reports.daily.map(row => [row.date, row.status, ...metrics.map(([g,m]) => row[g][m])]));
+  for (const name of ['Weekly', 'Monthly', 'Quarterly', 'Yearly']) {
+    writeReportTable_(book, 'Live ' + name,
+      ['Period', 'Calendar days', ...labels.map(s => s + ' average'), ...labels.map(s => s + ' days')],
+      reports[name.toLowerCase()].map(row => [row.period, row.calendarDays,
+        ...metrics.map(([g,m]) => row[g][m].average), ...metrics.map(([g,m]) => row[g][m].observedDays)]));
+  }
+}
+
+function safeSheetText_(value) {
+  return typeof value === 'string' && /^[=+@-]/.test(value.trimStart()) ? "'" + value : value;
+}
+
+function writeReportTable_(book, name, headers, rows) {
+  const sheet = book.getSheetByName(name) || book.insertSheet(name);
+  const values = [headers, ...rows];
+  const oldCount = sheet.getLastRow();
+  ensureRows_(sheet, values.length);
+  sheet.getRange(1, 1, values.length, 1).setNumberFormat('@');
+  const range = sheet.getRange(1, 1, values.length, headers.length);
+  range.setValues(values);
+  if (oldCount > values.length) sheet.getRange(values.length + 1, 1, oldCount - values.length, headers.length).clearContent();
+  sheet.setFrozenRows(1);
+  sheet.getRange(1, 1, 1, headers.length).setFontWeight('bold').setBackground('#e8eff5');
+  SpreadsheetApp.flush();
+  if (JSON.stringify(range.getValues()) !== JSON.stringify(values.map(row => row.map(v => typeof v === 'string' && /^'[=+@-]/.test(v.trimStart()) ? v.slice(1) : v ?? '')))) {
+    throw new Error('FITATU_REPORT_VERIFY_FAILED');
+  }
+}

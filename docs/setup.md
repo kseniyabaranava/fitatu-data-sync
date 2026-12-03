@@ -1,0 +1,17 @@
+# Owner setup
+
+The workbook has a fictional diary and example reports. A connected import creates separate Live tabs and a Sync Runs journal. Keep the connected copy private.
+
+## Install
+
+1. Make a private copy of the workbook. Open **Extensions → Apps Script** and add `Nutrition.gs` and `Sync.gs`.
+2. In **Project Settings → Script properties**, set `FITATU_ACCESS_TOKEN` and `FITATU_USER_ID` for your own Fitatu session. Keep these out of cells, Git and screenshots. If your installation needs different Fitatu app parameters, set those in the same properties. Never reuse someone else's session.
+3. Save and reload the workbook. Choose **Fitatu Sync → Check connection** and authorize the Google requests in your copy.
+4. Choose **Import recent days**. Check **Sync Runs**, **Live Diary Items** and **Live Daily**, then run it again and verify the same diary dates are present once.
+5. Choose **Enable daily import** after the manual check. It uses the diary calendar, refreshes the previous seven completed days and normally runs between 08:00 and 09:00 Europe/Warsaw. Inspect the next actual scheduled result in **Sync Runs**.
+
+For a historical range, use **Import date range**, up to 31 inclusive days per run. Retries update the selected dates and retain other dates.
+
+If the session expires, obtain a fresh owner session token and run the connection check again. A failed request and an unexpected empty diary do not replace saved dates. If writing the reports fails after the day ledger was written, resume with the same range to rebuild the reports. Do not edit the day ledger manually.
+
+The connector uses an undocumented Fitatu interface. The publishable token acquisition instructions and a clean, scheduled installation are still being verified.
