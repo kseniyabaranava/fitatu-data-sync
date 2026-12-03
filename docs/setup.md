@@ -6,6 +6,22 @@
 
 Open the workbook to see the ready-to-read synthetic snapshot. Daily, Weekly, Monthly, Quarterly and Yearly show eaten nutrients next to the calorie goal. Targets contains editable thresholds and optional goals by diary date. A blank nutrient means the value is unavailable. A recorded zero stays visible and contributes to averages.
 
+## Permissions and credentials
+
+Browsing the prefilled demo requires view access to the workbook only. A Google account with permission to make a copy is needed for an owner installation.
+
+Google determines permissions from the installed project and may ask for them together under **Review permissions** on the first manual run. This can happen when running a synthetic test from the editor, because Google examines the whole Apps Script project. The installed v0.1 code uses these permissions. [Google Apps Script authorization](https://developers.google.com/apps-script/guides/services/authorization)
+
+| Google permission | What Fitatu Data Sync uses it for |
+| --- | --- |
+| Google Sheets (`spreadsheets`) | Read and update the private copy, rebuild reports, and record sync results. Google may describe this as access to your spreadsheets because a time-driven job uses `openById`. The app uses that call for the ID saved during setup. [Spreadsheet access](https://developers.google.com/apps-script/reference/spreadsheet/spreadsheet-app#openbyidid) |
+| External requests (`script.external_request`) | Read completed diary dates and refresh the owner's session via `en-gb.fitatu.com`. This is Google permission for the HTTP request. Fitatu authorizes the diary read separately. [External requests](https://developers.google.com/apps-script/reference/url-fetch/url-fetch-app) |
+| Installable triggers (`script.scriptapp`) | Create or replace this project's daily sync and create and remove one-time test triggers. Triggers run under the Google account that installed them. [Trigger permissions](https://developers.google.com/apps-script/reference/script/script-app#newtriggerfunctionname) · [Installable triggers](https://developers.google.com/apps-script/guides/triggers/installable) |
+
+The v0.1 importer has no mail or Gmail scope and does not request broad Google Drive access. Planned v0.2 alerts use permission to see the installing account's email address and send a notification. Reading the inbox is outside that mail permission. [Account email](https://developers.google.com/apps-script/reference/base/session#geteffectiveuser) · [Mail sending](https://developers.google.com/apps-script/reference/mail/mail-app)
+
+Fitatu does not share the Google consent screen. The owner adds the access token and account ID in **Project Settings → Script properties** for their private copy. The access token authenticates diary reads, the ID selects the diary, and the refresh token renews an expiring access token. Some approved setups also supply an API secret or app UUID. Keep the copy private and enter values only in Script Properties. To stop scheduled use, remove the triggers in the Apps Script **Triggers** screen. Remove the credentials from Script Properties when disconnecting the copy.
+
 ## Start with your own data
 
 1. Make a private copy. Open **Extensions → Apps Script** and add `Nutrition.gs` and `Sync.gs`.
