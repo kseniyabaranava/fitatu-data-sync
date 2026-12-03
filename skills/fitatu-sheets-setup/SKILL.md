@@ -5,7 +5,7 @@ description: Set up a private copy of the Fitatu Data Sync Google Sheets templat
 
 # Fitatu Sheets setup
 
-Use the Fitatu Data Sync repository that accompanies this skill. Read `docs/setup.md` for current setup steps and the provider-access prerequisite. The synthetic workbook is ready to browse independently of live setup.
+Use the Fitatu Data Sync repository that accompanies this skill. Read the [setup guide](https://github.com/kseniyabaranava/fitatu-data-sync/wiki/Setup-and-notifications) for current setup steps and the provider-access prerequisite. The synthetic workbook is ready to browse independently of live setup.
 
 ## Prepare the private copy
 
