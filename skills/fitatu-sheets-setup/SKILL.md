@@ -22,3 +22,7 @@ Use the Fitatu Data Sync repository that accompanies this skill. Read `docs/setu
 4. After the manual checks pass, enable daily import under the owner's Google account unless they asked for a manual-only setup. Confirm one `syncFitatuDaily` trigger. Use the one-time scheduled test to verify an actual time-driven execution. Confirm the journal row `Scheduled probe` and report separately whether the recurring trigger is installed and whether any scheduled run succeeded.
 
 If properties are missing or rejected, reopen the copy's settings for the owner. For an HTTP 500, inspect the Apps Script execution status, retry once if appropriate, then report a persistent provider or network failure. The known cloud failure is not proof of a successful import. Report the last completed step and the remaining blocker.
+
+## Upgrade an existing copy to v0.2
+
+Follow the upgrade section in the setup guide. Preserve the owner's Script Properties, Targets values and stored diary. After the owner approves the additional Google permissions, reinstall the schedule and verify both recurring triggers. Treat a successful test email and a verified failure/recovery cycle as separate checks.

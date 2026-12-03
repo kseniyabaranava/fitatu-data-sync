@@ -73,7 +73,7 @@ test('an expired session rotates both tokens and uses the new access token', () 
 });
 
 function mockRuntime(fetchDay) {
-  const sheets = new Map(), props = new Map(), triggers = [];
+  const sheets = new Map(), props = new Map(), triggers = [], notifications = [];
   let verifyFailure = false;
   let nextTrigger = 0;
   function sheet(name) {
@@ -132,6 +132,8 @@ function mockRuntime(fetchDay) {
     }
   };
   const ctx = vm.createContext({
+    Session: {getEffectiveUser: () => ({getEmail: () => 'owner@example.invalid'})},
+    MailApp: {getRemainingDailyQuota: () => 1, sendEmail: (...email) => notifications.push(email)},
     SpreadsheetApp: {getActiveSpreadsheet: () => book, flush: () => {}},
     PropertiesService: {getScriptProperties: () => ({
       getProperty: key => props.get(key), setProperty: (key,value) => props.set(key,value)
@@ -145,7 +147,7 @@ function mockRuntime(fetchDay) {
         let delay;
         const id = String(++nextTrigger);
         const builder = {
-          timeBased: () => builder, everyDays: () => builder, atHour: () => builder,
+          timeBased: () => builder, everyDays: () => builder, everyHours: () => builder, atHour: () => builder,
           inTimezone: () => builder,
           after: milliseconds => {delay = milliseconds; return builder;},
           create() {
@@ -159,8 +161,8 @@ function mockRuntime(fetchDay) {
     },
     testFetch: fetchDay
   });
-  const api = vm.runInContext(src + '\nfetchFitatuDay_=testFetch; ({runFitatuImport_, installFitatuTrigger, recentFitatuRange_, loadFitatuExample, syncFitatuDaily, scheduleFitatuProbe, runFitatuScheduledProbe, startFitatuWithMyData})',ctx);
-  return {api, book, sheets, triggers, failReportRead: flag => {verifyFailure=flag;}};
+  const api = vm.runInContext(src + '\nfetchFitatuDay_=testFetch; ({runFitatuImport_, installFitatuTrigger, recentFitatuRange_, loadFitatuExample, syncFitatuDaily, scheduleFitatuProbe, runFitatuScheduledProbe, startFitatuWithMyData, checkFitatuScheduleHealth, fitatuHistoryBatch_})',ctx);
+  return {api, book, sheets, triggers, notifications, props, failReportRead: flag => {verifyFailure=flag;}};
 }
 
 test('first owner import switches from demo to eaten totals only after report verification', () => {
@@ -210,12 +212,27 @@ test('readback failure is recorded and retry rebuilds reports from saved dates',
   assert.equal(state.sheets.get('Sync Runs').cells.at(-1)[3],'SUCCESS');
 });
 
-test('installing twice keeps one daily trigger and selects completed days', () => {
+test('installing twice keeps one daily trigger and one health check and selects completed days', () => {
   const {api,triggers} = mockRuntime(() => day());
   api.installFitatuTrigger();
   api.installFitatuTrigger();
-  assert.deepEqual(triggers.map(t => t.getHandlerFunction()), ['syncFitatuDaily']);
+  assert.deepEqual(triggers.map(t => t.getHandlerFunction()), ['syncFitatuDaily', 'checkFitatuScheduleHealth']);
   assert.equal(api.recentFitatuRange_().join(','),'2026-11-27,2026-12-03');
+});
+
+test('upgrading the schedule keeps the default and dated calorie goals intact', () => {
+  const {api, book, triggers} = mockRuntime(() => day(food('eaten', true)));
+  triggers.push({getHandlerFunction: () => 'syncFitatuDaily'});
+  const targets = book.insertSheet('Targets');
+  targets.getRange(3, 1, 1, 4).setValues([['Calories (kcal)', 2300, 1950, 2500]]);
+  targets.getRange(16, 1, 1, 2).setValues([['2026-12-03', 2450]]);
+  const priorTargets = JSON.stringify(targets.cells);
+
+  api.installFitatuTrigger();
+  api.syncFitatuDaily({triggerUid:'daily'});
+
+  assert.equal(JSON.stringify(targets.cells), priorTargets);
+  assert.deepEqual(triggers.map(t => t.getHandlerFunction()), ['syncFitatuDaily', 'checkFitatuScheduleHealth']);
 });
 
 
@@ -238,7 +255,7 @@ test('the example is repeatable and leaves live reports and sync history unchang
 
 
 test('a trigger event is recorded as scheduled and a synchronous run as manual', () => {
-  const {api,sheets} = mockRuntime(() => day());
+  const {api,sheets,notifications} = mockRuntime(() => day());
   api.syncFitatuDaily();
   api.syncFitatuDaily({triggerUid:'fixture'});
   const runs = sheets.get('Sync Runs').cells;
@@ -246,6 +263,67 @@ test('a trigger event is recorded as scheduled and a synchronous run as manual',
   assert.equal(runs[1][4],'Manual Apps Script');
   assert.equal(runs[2][4],'Scheduled');
   assert.equal(runs[2][3],'SUCCESS');
+  assert.equal(notifications.length, 0);
+});
+
+test('only a failed daily trigger sends a safe message and keeps the failed execution', () => {
+  const {api, sheets, notifications} = mockRuntime(() => { throw new Error('private response body'); });
+  assert.throws(() => api.syncFitatuDaily(), /CHECK_SYNC_RUNS/);
+  assert.equal(notifications.length, 0);
+  assert.throws(() => api.syncFitatuDaily({triggerUid:'daily'}), /CHECK_SYNC_RUNS/);
+  assert.equal(sheets.get('Sync Runs').cells.at(-1)[3], 'IMPORT_FAILED');
+  assert.equal(notifications.length, 1);
+  assert.equal(notifications[0][0], 'owner@example.invalid');
+  assert.match(notifications[0][2], /Sync Runs/);
+  assert.doesNotMatch(notifications[0][2], /private response body/);
+  assert.throws(() => api.syncFitatuDaily({triggerUid:'daily'}), /CHECK_SYNC_RUNS/);
+  assert.equal(notifications.length, 1);
+});
+
+test('health check warns once after 36 hours and emails once on scheduled recovery', () => {
+  const {api, notifications, props} = mockRuntime(() => day());
+  const event = {triggerUid:'health'};
+  props.set('FITATU_SCHEDULE_INSTALLED_MS', String(Date.now() - 35 * 3600000));
+  api.checkFitatuScheduleHealth(event);
+  assert.equal(notifications.length, 0);
+  props.set('FITATU_SCHEDULE_INSTALLED_MS', String(Date.now() - 37 * 3600000));
+  api.checkFitatuScheduleHealth(event);
+  api.checkFitatuScheduleHealth(event);
+  assert.equal(notifications.length, 1);
+  assert.match(notifications[0][2], /36 hours/);
+  api.syncFitatuDaily();
+  assert.equal(notifications.length, 1);
+  api.syncFitatuDaily({triggerUid:'daily'});
+  api.syncFitatuDaily({triggerUid:'daily'});
+  assert.equal(notifications.length, 2);
+  assert.match(notifications[1][1], /recovered/);
+});
+
+test('historical checks rotate rather than fetching the same ten dates', () => {
+  const {api} = mockRuntime(() => day());
+  const records = new Map([
+    ['2026-11-01', {items:[food('present', true)]}],
+    ['2026-11-03', {items:[]}]
+  ]);
+  const first = api.fitatuHistoryBatch_(records, '2026-11-16', null);
+  const second = api.fitatuHistoryBatch_(records, '2026-11-16', first.at(-1));
+  assert.equal(first.length, 10);
+  assert.equal(first[0], '2026-11-02');
+  assert.equal(first[1], '2026-11-03');
+  assert.equal(second[0], '2026-11-12');
+  assert.equal(second[4], '2026-11-02');
+  assert.equal(second.includes('2026-11-01'), false);
+  assert.equal(second.includes('2026-11-16'), false);
+});
+
+test('daily import fills a historical hole without deleting observed days', () => {
+  const {api, sheets} = mockRuntime(key => day(food(key, true)));
+  api.runFitatuImport_('2026-11-24','2026-11-24');
+  api.runFitatuImport_('2026-11-26','2026-11-26');
+  api.syncFitatuDaily({triggerUid:'daily'});
+  const dates = sheets.get('Live Day Records').cells.slice(1).map(row => row[0]);
+  assert.equal(dates.slice(0, 3).join(','), '2026-11-24,2026-11-25,2026-11-26');
+  assert.equal(new Set(dates).size, dates.length);
 });
 
 test('the one-time probe logs its trigger execution and leaves the daily trigger intact', () => {
@@ -256,9 +334,9 @@ test('the one-time probe logs its trigger execution and leaves the daily trigger
   assert.throws(() => api.runFitatuScheduledProbe(), /REQUIRES_TRIGGER/);
   const probe = triggers.find(t => t.getHandlerFunction() === 'runFitatuScheduledProbe');
   assert.equal(probe.delay,60000);
-  assert.equal(triggers.length,2);
+  assert.equal(triggers.length,3);
   api.runFitatuScheduledProbe({triggerUid:probe.getUniqueId()});
   assert.equal(sheets.get('Sync Runs').cells.at(-1)[3],'SUCCESS');
   assert.equal(sheets.get('Sync Runs').cells.at(-1)[4],'Scheduled probe');
-  assert.deepEqual(triggers.map(t => t.getHandlerFunction()), ['syncFitatuDaily']);
+  assert.deepEqual(triggers.map(t => t.getHandlerFunction()), ['syncFitatuDaily', 'checkFitatuScheduleHealth']);
 });

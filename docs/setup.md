@@ -18,7 +18,7 @@ Google determines permissions from the installed project and may ask for them to
 | External requests (`script.external_request`) | Read completed diary dates and refresh the owner's session via `en-gb.fitatu.com`. This is Google permission for the HTTP request. Fitatu authorizes the diary read separately. [External requests](https://developers.google.com/apps-script/reference/url-fetch/url-fetch-app) |
 | Installable triggers (`script.scriptapp`) | Create or replace this project's daily sync and create and remove one-time test triggers. Triggers run under the Google account that installed them. [Trigger permissions](https://developers.google.com/apps-script/reference/script/script-app#newtriggerfunctionname) · [Installable triggers](https://developers.google.com/apps-script/guides/triggers/installable) |
 
-The v0.1 importer has no mail or Gmail scope and does not request broad Google Drive access. Planned v0.2 alerts use permission to see the installing account's email address and send a notification. Reading the inbox is outside that mail permission. [Account email](https://developers.google.com/apps-script/reference/base/session#geteffectiveuser) · [Mail sending](https://developers.google.com/apps-script/reference/mail/mail-app)
+The v0.1 importer has no mail or Gmail scope and does not request broad Google Drive access. The v0.2 upgrade additionally asks for permission to see the installing account's email address and send a notification. Reading the inbox is outside that mail permission. [Account email](https://developers.google.com/apps-script/reference/base/session#geteffectiveuser) · [Mail sending](https://developers.google.com/apps-script/reference/mail/mail-app)
 
 Fitatu does not share the Google consent screen. The owner adds the access token and account ID in **Project Settings → Script properties** for their private copy. The access token authenticates diary reads, the ID selects the diary, and the refresh token renews an expiring access token. Some approved setups also supply an API secret or app UUID. Keep the copy private and enter values only in Script Properties. To stop scheduled use, remove the triggers in the Apps Script **Triggers** screen. Remove the credentials from Script Properties when disconnecting the copy.
 
@@ -31,6 +31,15 @@ Fitatu does not share the Google consent screen. The owner adds the access token
 5. After the manual check, select **Enable daily import**. In **Apps Script → Triggers**, confirm one `syncFitatuDaily` trigger. It refreshes the previous seven completed diary days and normally runs between 08:00 and 09:00 Europe/Warsaw. Inspect **Sync Runs** for a successful row with mode **Scheduled** and confirm the time-driven execution in Apps Script.
 
 **With an agent:** Use the [Fitatu Sheets setup skill](../skills/fitatu-sheets-setup/SKILL.md). The agent can prepare the copy, install the scripts and verify the import. The owner provides the approved Fitatu access, saves the credentials in the copy and handles any required Google authorization.
+
+## Upgrade from v0.1 to v0.2
+
+1. Update both Apps Script files in the existing private copy and reload it. Keep the existing Script Properties and **Targets** values. If Google asks for updated permissions, the owner approves seeing the installing account's email and sending mail.
+2. Select **Enable daily import** again from the account that should receive alerts. Confirm one `syncFitatuDaily` trigger and one `checkFitatuScheduleHealth` trigger in **Apps Script → Triggers**. The second runs every six hours.
+3. Use **Send test notification** to check delivery. A failed daily run or a health check after 36 hours without a scheduled success sends a warning, at most once per diary day. A later successful daily run sends one recovery email if a warning was sent. Messages tell the owner where to find the journal and omit diary contents and credentials.
+4. Daily runs also recheck up to ten older missing or empty diary dates per run, starting no earlier than the oldest imported day. Only dates already covered by the history are in scope. A genuinely empty diary stays empty.
+
+In **Targets**, set a default calorie goal and add date-specific overrides in **Dated calorie goals**. A dated entry takes precedence over the default. These are workbook settings entered by the owner. Automated retrieval of the calorie goal and weight history are separate research items.
 
 To test scheduling without waiting for the normal window, select **Test scheduled import in 1 minute**. Google schedules the one-time trigger at least one minute later. A successful test is logged as **Scheduled probe**, and the existing daily trigger stays in place.
 
