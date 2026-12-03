@@ -4,7 +4,7 @@ Fitatu Data Sync is a Google Sheets portfolio project. The demo opens on a synth
 
 Fitatu Data Sync supports **My Nutrition**, the nutrition module of **My Life in Data**.
 
-Viewing the snapshot requires no Fitatu account, script setup or scheduled trigger. The optional [owner setup](docs/setup.md) describes how to start with personal data in a separate private copy once a supported Fitatu access route is available.
+Viewing the snapshot requires no Fitatu account, script setup or scheduled trigger. A connected copy asks Google for spreadsheet access, external requests and trigger management. Fitatu credentials are entered separately by the owner. See [Permissions and credentials](docs/setup.md#permissions-and-credentials). The optional [owner setup](docs/setup.md) describes how to start with personal data in a separate private copy once a supported Fitatu access route is available.
 
 Run the repository checks locally:
 
