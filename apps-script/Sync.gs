@@ -357,7 +357,16 @@ function runFitatuImport_(from, through, mode = 'Manual Apps Script') {
       const updated = prepareFitatuImport_(current, from, through, fetchFitatuDay_);
       const history = mode === 'Scheduled'
         ? fitatuHistoryBatch_(current, from, props.getProperty('FITATU_HISTORY_CURSOR')) : [];
-      for (const date of history) updated.set(date, parseFitatuDay_(fetchFitatuDay_(date), date));
+      const deferred = [];
+      for (const date of history) {
+        try {
+          const day = parseFitatuDay_(fetchFitatuDay_(date), date);
+          if (JSON.stringify(day).length > 45000) throw new Error('FITATU_DAY_TOO_LARGE');
+          updated.set(date, day);
+        } catch (_) {
+          deferred.push(date);
+        }
+      }
       const records = [...updated.entries()].sort(([a],[b]) => a.localeCompare(b));
       const rows = records.map(([date, day]) => [date, JSON.stringify(day)]);
       if (rows.some(([, json]) => json.length > 45000)) throw new Error('FITATU_DAY_TOO_LARGE');
@@ -379,8 +388,11 @@ function runFitatuImport_(from, through, mode = 'Manual Apps Script') {
         log.hideSheet();
         if (mode === 'First owner import') clearFitatuDemoRows_(book);
       }
-      log.appendRow([new Date(), from, through, 'SUCCESS', mode]);
+      for (const date of deferred) {
+        log.appendRow([new Date(), date, date, 'HISTORY_RECHECK_DEFERRED', 'Historical recheck']);
+      }
       if (history.length) props.setProperty('FITATU_HISTORY_CURSOR', history.at(-1));
+      log.appendRow([new Date(), from, through, 'SUCCESS', mode]);
     } catch (error) {
       const code = String(error?.message);
       log.appendRow([new Date(), from, through, /^FITATU_[A-Z0-9_]+$/.test(code) ? code : 'IMPORT_FAILED', mode]);

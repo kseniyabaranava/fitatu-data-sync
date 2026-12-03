@@ -326,6 +326,25 @@ test('daily import fills a historical hole without deleting observed days', () =
   assert.equal(new Set(dates).size, dates.length);
 });
 
+test('a failed historical read leaves the current daily import and other repairs intact', () => {
+  const {api, sheets, notifications} = mockRuntime(key => {
+    if (key === '2026-11-24') throw new Error('private response body');
+    return day(food(key, true));
+  });
+  api.runFitatuImport_('2026-11-23','2026-11-23');
+  api.runFitatuImport_('2026-11-26','2026-11-26');
+  api.syncFitatuDaily({triggerUid:'daily'});
+
+  const dates = sheets.get('Live Day Records').cells.slice(1).map(row => row[0]);
+  assert.equal(dates.includes('2026-11-24'), false);
+  assert.equal(dates.includes('2026-11-25'), true);
+  assert.equal(dates.at(-1), '2026-12-03');
+  const runs = sheets.get('Sync Runs').cells;
+  assert.equal(runs.at(-2).slice(1).join(','), '2026-11-24,2026-11-24,HISTORY_RECHECK_DEFERRED,Historical recheck');
+  assert.equal(runs.at(-1)[3], 'SUCCESS');
+  assert.equal(notifications.length, 0);
+});
+
 test('the one-time probe logs its trigger execution and leaves the daily trigger intact', () => {
   const {api,sheets,triggers} = mockRuntime(() => day());
   api.installFitatuTrigger();

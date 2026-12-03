@@ -19,5 +19,8 @@ Use GitHub Releases for accepted versions. Tag the reviewed commit and include l
 
 - [ ] In a private v0.1 copy, set a default calorie goal, add a dated override and record the displayed values before upgrading.
 - [ ] Upgrade both scripts and run the first import. Check that the dated goal and thresholds are retained, the default still applies on other dates, and a known historical gap is recovered without duplicating dates.
+- [ ] With synthetic test data, confirm that a failed historical read is logged separately and does not prevent the recent import from completing.
 - [ ] Run **Enable daily import** twice. Verify one daily trigger and one six-hour health trigger remain.
 - [ ] Confirm delivery of a test email. Verify warning, suppression of a repeat warning on the same diary day and a single recovery notice in a private test copy.
+
+After acceptance, keep the final demo, installation guide and redacted verification evidence. Remove disposable local test files and move disposable Drive copies to the Trash once they are no longer needed for verification.
