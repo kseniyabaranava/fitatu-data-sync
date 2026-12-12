@@ -6,6 +6,13 @@ A personal experiment from **My Life in Data**. I built a Google Sheets workbook
 
 ![Illustrative Daily Analysis report with synthetic records](assets/synthetic-daily-preview.png)
 
+## Check the demo
+
+1. Open the demo workbook from the quick start and choose **File → Make a copy**.
+2. Open **Daily** and pick a sample date. Check the eaten calories, calorie goal, and totals for protein, fat, and carbohydrates.
+3. Switch to **Weekly** and find the week that includes the sample date. Compare the same nutrition columns in the weekly report.
+4. In your copy, change the calorie goal on **Targets**. Return to **Daily** and check that the displayed goal updates.
+
 The demo shows eaten calories, protein, fat, carbohydrates and fibre alongside the calorie goal. Targets controls the ranges used for conditional formatting.
 
 - [Wiki](https://github.com/kseniyabaranava/fitatu-data-sync/wiki) · [Portfolio Case](https://github.com/kseniyabaranava/fitatu-data-sync/wiki/Case-study) · [Product Brief](https://github.com/kseniyabaranava/fitatu-data-sync/wiki/Product-Brief)
