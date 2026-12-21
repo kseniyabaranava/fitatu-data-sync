@@ -286,6 +286,8 @@ test('a trigger event is recorded as scheduled and a synchronous run as manual',
   const runs = sheets.get('Sync Runs').cells;
   assert.equal(runs[0][4],'Mode');
   assert.equal(runs[1][4],'Manual Apps Script');
+  assert.equal(runs[0][5], 'Deferred history checks');
+  assert.equal(runs[2][5], 0);
   assert.equal(runs[2][4],'Scheduled');
   assert.equal(runs[2][3],'SUCCESS');
   assert.equal(notifications.length, 0);
@@ -367,6 +369,27 @@ test('a failed historical read leaves the current daily import and other repairs
   const runs = sheets.get('Sync Runs').cells;
   assert.equal(runs.at(-2).slice(1).join(','), '2026-11-24,2026-11-24,HISTORY_RECHECK_DEFERRED,Historical recheck');
   assert.equal(runs.at(-1)[3], 'SUCCESS');
+  assert.equal(runs.at(-1)[5], 1);
+  assert.equal(notifications.length, 0);
+});
+
+test('an upgraded log counts all deferred dates and resets on recovery', () => {
+  let offline = true;
+  const {api, book, sheets, notifications} = mockRuntime(key => {
+    if (offline && key === '2026-11-24') throw new Error('unavailable');
+    return day(food(key, true));
+  });
+  const log = book.insertSheet('Sync Runs');
+  log.appendRow(['Timestamp', 'From', 'Through', 'Status', 'Mode']);
+  api.runFitatuImport_('2026-11-23','2026-11-23');
+  api.runFitatuImport_('2026-11-25','2026-11-29');
+  api.syncFitatuDaily({triggerUid:'daily'});
+  assert.equal(log.cells[0][5], 'Deferred history checks');
+  assert.equal(log.cells.at(-1)[5], 1);
+  offline = false;
+  api.syncFitatuDaily({triggerUid:'daily'});
+  assert.equal(log.cells.at(-1)[5], 0);
+  assert.ok(sheets.get('Live Day Records').cells.some(row => row[0] === '2026-11-24'));
   assert.equal(notifications.length, 0);
 });
 

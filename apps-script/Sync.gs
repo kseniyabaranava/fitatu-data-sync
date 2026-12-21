@@ -345,8 +345,10 @@ function runFitatuImport_(from, through, mode = 'Manual Apps Script') {
     if (!book) throw new Error('FITATU_SPREADSHEET_REQUIRED');
     const log = book.getSheetByName('Sync Runs') || book.insertSheet('Sync Runs');
     if (!log.getLastRow()) {
-      log.appendRow(['Timestamp', 'From', 'Through', 'Status', 'Mode']);
+      log.appendRow(['Timestamp', 'From', 'Through', 'Status', 'Mode', 'Deferred history checks']);
     } else {
+      const deferredHeader = log.getRange(1, 6, 1, 1);
+      if (!deferredHeader.getValues()[0][0]) deferredHeader.setValues([['Deferred history checks']]);
       const modeHeader = log.getRange(1, 5, 1, 1);
       if (!modeHeader.getValues()[0][0]) modeHeader.setValues([['Mode']]);
     }
@@ -399,7 +401,9 @@ function runFitatuImport_(from, through, mode = 'Manual Apps Script') {
         log.appendRow([new Date(), date, date, 'HISTORY_RECHECK_DEFERRED', 'Historical recheck']);
       }
       if (history.length) props.setProperty('FITATU_HISTORY_CURSOR', history.at(-1));
-      log.appendRow([new Date(), from, through, 'SUCCESS', mode]);
+      const summary = [new Date(), from, through, 'SUCCESS', mode];
+      if (mode === 'Scheduled') summary.push(deferred.length);
+      log.appendRow(summary);
     } catch (error) {
       const code = String(error?.message);
       log.appendRow([new Date(), from, through, /^FITATU_[A-Z0-9_]+$/.test(code) ? code : 'IMPORT_FAILED', mode]);
