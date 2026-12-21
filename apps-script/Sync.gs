@@ -288,7 +288,7 @@ function parseFitatuDay_(payload, date) {
         eaten: typeof raw.eaten === 'boolean' ? raw.eaten : null};
       for (const metric of [...NUTRIENTS, 'weight']) {
         const value = raw[metric];
-        if (value == null || value === '') {
+        if (value == null || (typeof value === 'string' && value.trim() === '')) {
           item[metric] = null;
         } else {
           const number = typeof value === 'string' || typeof value === 'number' ? Number(value) : NaN;

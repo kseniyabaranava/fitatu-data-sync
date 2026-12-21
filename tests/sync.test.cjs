@@ -384,3 +384,28 @@ test('the one-time probe logs its trigger execution and leaves the daily trigger
   assert.equal(sheets.get('Sync Runs').cells.at(-1)[4],'Scheduled probe');
   assert.deepEqual(triggers.map(t => t.getHandlerFunction()), ['syncFitatuDaily', 'checkFitatuScheduleHealth']);
 });
+
+test('whitespace is missing and explicit zero survives every reporting period', () => {
+  const {nutritionReports} = vm.runInNewContext(src + '\n({nutritionReports})');
+  const date = '2026-12-03';
+  const record = model.parseFitatuDay_(day({
+    ...food('a', true), energy: '  ', protein: '', fat: 0,
+    carbohydrate: '0', weight: '\t', fiber: ' 2.5 '
+  }), date);
+  assert.equal(record.items[0].weight, null);
+  const reports = nutritionReports(new Map([[date, record]]), date, date);
+  for (const group of ['planned', 'eaten']) {
+    for (const [metric, expected] of Object.entries({
+      energy: null, protein: null, fat: 0, carbohydrate: 0, fiber: 2.5
+    })) {
+      assert.equal(reports.daily[0][group][metric], expected);
+      for (const period of ['weekly', 'monthly', 'quarterly', 'yearly']) {
+        const summary = reports[period][0][group][metric];
+        assert.equal(summary.average, expected);
+        assert.equal(summary.observedDays, expected === null ? 0 : 1);
+      }
+    }
+  }
+  assert.throws(() => model.parseFitatuDay_(day({...food('b'), energy: 'oops'}), date),
+    /INVALID_NUTRIENT/);
+});
