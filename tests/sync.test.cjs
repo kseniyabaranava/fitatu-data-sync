@@ -82,6 +82,16 @@ function mockRuntime(fetchDay) {
     return {
       getLastRow: () => cells.length,
       getLastColumn: () => Math.max(0, ...cells.map(row => row.length)),
+      widths: new Map(),
+      setColumnWidth(i, width) { this.widths.set(i, width); },
+      setColumnWidths(i, count, width) {
+        for (let j = 0; j < count; j++) this.setColumnWidth(i+j, width);
+      },
+      autoResizeRows(first, count) {
+        assert.equal(first, 1);
+        assert.equal(count, 1);
+        this.headerResized = true;
+      },
       getMaxRows: () => 1000,
       hideSheet: () => {},
       setFrozenRows: value => { frozen = value; },
@@ -94,6 +104,7 @@ function mockRuntime(fetchDay) {
         };
         const r = row - 1, c = col - 1;
         const range = {
+          setWrap: enabled => { if (row === 1) this.headerWrapped = enabled; return range; },
           setNumberFormat: () => range,
           setFontWeight: () => range,
           setBackgrounds: () => range,
@@ -278,6 +289,20 @@ test('the example is repeatable and leaves live reports and sync history unchang
   assert.equal(state.sheets.get('Example Diary Items').cells.length,8);
 });
 
+
+test('report headers wrap and a refresh preserves custom column widths', () => {
+  const {api,sheets} = mockRuntime(() => day(food('a', true)));
+  const run = () => api.runFitatuImport_('2026-12-03','2026-12-03');
+  run();
+  assert.equal(sheets.get('Live Diary Items').widths.get(3), 240);
+  const yearly = sheets.get('Live Yearly');
+  assert.equal(yearly.widths.get(22), 145);
+  yearly.setColumnWidth(3, 200);
+  yearly.headerWrapped = yearly.headerResized = false;
+  run();
+  assert.equal(yearly.widths.get(3), 200);
+  assert.ok(yearly.headerWrapped && yearly.headerResized);
+});
 
 test('a trigger event is recorded as scheduled and a synchronous run as manual', () => {
   const {api,sheets,notifications} = mockRuntime(() => day());

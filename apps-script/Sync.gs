@@ -478,7 +478,15 @@ function safeSheetText_(value) {
 }
 
 function writeReportTable_(book, name, headers, rows) {
-  const sheet = book.getSheetByName(name) || book.insertSheet(name);
+  const existing = book.getSheetByName(name);
+  const sheet = existing || book.insertSheet(name);
+  if (!existing) {
+    if (name.endsWith('Diary Items')) {
+      sheet.setColumnWidth(3, 240);
+    } else {
+      sheet.setColumnWidths(3, headers.length - 2, 145);
+    }
+  }
   const values = [headers, ...rows];
   const oldCount = sheet.getLastRow();
   ensureRows_(sheet, values.length);
@@ -493,7 +501,8 @@ function writeReportTable_(book, name, headers, rows) {
   }
   range.setBackgrounds(values.map((row, i) => row.map(() =>
     i === 0 ? '#dceaf7' : i % 2 === 0 ? '#f2f8fd' : '#ffffff')));
-  sheet.getRange(1, 1, 1, headers.length).setFontWeight('bold');
+  sheet.getRange(1, 1, 1, headers.length).setFontWeight('bold').setWrap(true);
+  sheet.autoResizeRows(1, 1);
   SpreadsheetApp.flush();
   if (JSON.stringify(range.getValues()) !== JSON.stringify(values.map(row => row.map(v => typeof v === 'string' && /^'[=+@-]/.test(v.trimStart()) ? v.slice(1) : v ?? '')))) {
     throw new Error('FITATU_REPORT_VERIFY_FAILED');
