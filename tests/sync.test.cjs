@@ -26,6 +26,24 @@ test('rejects duplicate IDs, wrong dates and a malformed nutrient', () => {
   assert.throws(() => model.parseFitatuDay_(day({...food('a'),energy:true}), '2026-12-03'), /INVALID_NUTRIENT/);
 });
 
+test('manual import accepts 31 inclusive days across New Year and rejects invalid ranges before fetching', () => {
+  const from = '2026-12-15';
+  const fetched = [];
+  model.prepareFitatuImport_(new Map(), from, '2027-01-14', key => {
+    fetched.push(key);
+    return day();
+  });
+  assert.deepEqual(fetched, [
+    ...Array.from({length: 17}, (_, i) => `2026-12-${15 + i}`),
+    ...Array.from({length: 14}, (_, i) => `2027-01-${String(i + 1).padStart(2, '0')}`),
+  ]);
+
+  for (const through of ['2027-01-15', '2026-12-14']) {
+    assert.throws(() => model.prepareFitatuImport_(new Map(), from, through,
+      () => assert.fail('Invalid range reached the diary fetcher')), /FITATU_RANGE_LIMIT_31_DAYS/);
+  }
+});
+
 test('repeating a range is stable and failed inputs leave the snapshot intact', () => {
   const first = model.prepareFitatuImport_(new Map(), '2026-12-03', '2026-12-04',
     key => key.endsWith('03') ? day(food('a', true)) : day());
