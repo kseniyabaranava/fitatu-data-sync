@@ -384,6 +384,16 @@ test('a failed historical read leaves the current daily import and other repairs
   assert.equal(notifications.length, 0);
 });
 
+test('log formatting does not turn a successful import into an alert', () => {
+  const {api, book, notifications} = mockRuntime(() => day());
+  const log = book.insertSheet('Sync Runs');
+  log.autoResizeRows = () => { throw Error('Layout unavailable'); };
+  api.syncFitatuDaily({triggerUid:'daily'});
+  assert.equal(log.widths.get(4), 245);
+  assert.equal(log.cells.at(-1)[3], 'SUCCESS');
+  assert.equal(notifications.length, 0);
+});
+
 test('an upgraded log counts all deferred dates and resets on recovery', () => {
   let offline = true;
   const {api, book, sheets, notifications} = mockRuntime(key => {
@@ -420,14 +430,4 @@ test('the one-time probe logs its trigger execution and leaves the daily trigger
   assert.equal(sheets.get('Sync Runs').cells.at(-1)[3],'SUCCESS');
   assert.equal(sheets.get('Sync Runs').cells.at(-1)[4],'Scheduled probe');
   assert.deepEqual(triggers.map(t => t.getHandlerFunction()), ['syncFitatuDaily', 'checkFitatuScheduleHealth']);
-});
-
-test('log formatting does not turn a successful import into an alert', () => {
-  const {api, book, notifications} = mockRuntime(() => day());
-  const log = book.insertSheet('Sync Runs');
-  log.autoResizeRows = () => { throw Error('Layout unavailable'); };
-  api.syncFitatuDaily({triggerUid:'daily'});
-  assert.equal(log.widths.get(4), 245);
-  assert.equal(log.cells.at(-1)[3], 'SUCCESS');
-  assert.equal(notifications.length, 0);
 });
