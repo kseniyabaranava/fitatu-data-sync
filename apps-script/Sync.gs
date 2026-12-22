@@ -303,12 +303,24 @@ function parseFitatuDay_(payload, date) {
   return {date, items};
 }
 
-function prepareFitatuImport_(current, from, through, fetchDay) {
+function fitatuPlan_(current, from, through, scheduled, cursorKey) {
   const start = diaryDate(from), end = diaryDate(through);
   if (end < start || (end - start) / 86400000 >= 31) throw new Error('FITATU_RANGE_LIMIT_31_DAYS');
-  const updated = new Map(current);
+  const recent = [];
   for (let cursor = new Date(start); cursor <= end; cursor.setUTCDate(cursor.getUTCDate() + 1)) {
-    const key = cursor.toISOString().slice(0, 10);
+    recent.push(cursor.toISOString().slice(0, 10));
+  }
+  const history = scheduled ? fitatuHistoryBatch_(current, from, cursorKey) : [];
+  return {recent, history, nextCursor: history.at(-1)};
+}
+
+function prepareFitatuImport_(current, from, through, fetchDay) {
+  return reconcileFitatuDays_(current, fitatuPlan_(current, from, through, false).recent, fetchDay);
+}
+
+function reconcileFitatuDays_(current, recent, fetchDay) {
+  const updated = new Map(current);
+  for (const key of recent) {
     const day = parseFitatuDay_(fetchDay(key), key);
     if (!day.items.length && updated.get(key)?.items.length) throw new Error('FITATU_EMPTY_OVERWRITE_CONFLICT');
     updated.set(key, day);
@@ -364,11 +376,12 @@ function runFitatuImport_(from, through, mode = 'Manual Apps Script') {
       const ledger = existingLedger || book.insertSheet(LIVE_DAY_TAB);
       if (!ledger.getLastRow()) ledger.appendRow(['Diary date', 'Normalized day JSON']);
       const current = readDayLedger_(ledger);
-      const updated = prepareFitatuImport_(current, from, through, fetchFitatuDay_);
-      const history = mode === 'Scheduled'
-        ? fitatuHistoryBatch_(current, from, props.getProperty('FITATU_HISTORY_CURSOR')) : [];
+      const scheduled = mode === 'Scheduled';
+      const plan = fitatuPlan_(current, from, through, scheduled,
+        scheduled ? props.getProperty('FITATU_HISTORY_CURSOR') : null);
+      const updated = reconcileFitatuDays_(current, plan.recent, fetchFitatuDay_);
       const deferred = [];
-      for (const date of history) {
+      for (const date of plan.history) {
         try {
           const day = parseFitatuDay_(fetchFitatuDay_(date), date);
           if (JSON.stringify(day).length > 45000) throw new Error('FITATU_DAY_TOO_LARGE');
@@ -402,7 +415,7 @@ function runFitatuImport_(from, through, mode = 'Manual Apps Script') {
       for (const date of deferred) {
         log.appendRow([new Date(), date, date, 'HISTORY_RECHECK_DEFERRED', 'Historical recheck']);
       }
-      if (history.length) props.setProperty('FITATU_HISTORY_CURSOR', history.at(-1));
+      if (plan.nextCursor) props.setProperty('FITATU_HISTORY_CURSOR', plan.nextCursor);
       const summary = [new Date(), from, through, 'SUCCESS', mode];
       if (mode === 'Scheduled') summary.push(deferred.length);
       log.appendRow(summary);

@@ -542,3 +542,16 @@ test('whitespace is missing and explicit zero survives every reporting period', 
   assert.throws(() => model.parseFitatuDay_(day({...food('b'), energy: 'oops'}), date),
     /INVALID_NUTRIENT/);
 });
+
+test('the offline plan wraps once, skips populated days and is repeatable', () => {
+  const plan = vm.runInNewContext(src + '\nfitatuPlan_');
+  const saved = new Map([['2024-02-27', {items:[{energy:0}]}]]);
+  const args = [saved, '2024-03-01', '2024-03-02', true, '2024-02-28'];
+  const first = plan(...args);
+  assert.deepEqual([...first.recent], ['2024-03-01','2024-03-02']);
+  assert.deepEqual([...first.history], ['2024-02-29','2024-02-28']);
+  assert.equal(first.nextCursor, '2024-02-28');
+  assert.deepEqual(plan(...args), first);
+  assert.equal(plan(saved, args[1], args[2], false).nextCursor, undefined);
+  assert.equal(saved.size, 1);
+});
