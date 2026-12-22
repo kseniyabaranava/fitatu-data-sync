@@ -344,9 +344,12 @@ function runFitatuImport_(from, through, mode = 'Manual Apps Script') {
     const book = SpreadsheetApp.getActiveSpreadsheet() || (id ? SpreadsheetApp.openById(id) : null);
     if (!book) throw new Error('FITATU_SPREADSHEET_REQUIRED');
     const log = book.getSheetByName('Sync Runs') || book.insertSheet('Sync Runs');
-    if (!log.getLastRow()) {
-      log.appendRow(['Timestamp', 'From', 'Through', 'Status', 'Mode']);
+    const previousRows = log.getLastRow();
+    if (!previousRows) {
+      log.appendRow(['Timestamp', 'From', 'Through', 'Status', 'Mode', 'Deferred history checks']);
     } else {
+      const deferredHeader = log.getRange(1, 6, 1, 1);
+      if (!deferredHeader.getValues()[0][0]) deferredHeader.setValues([['Deferred history checks']]);
       const modeHeader = log.getRange(1, 5, 1, 1);
       if (!modeHeader.getValues()[0][0]) modeHeader.setValues([['Mode']]);
     }
@@ -399,11 +402,25 @@ function runFitatuImport_(from, through, mode = 'Manual Apps Script') {
         log.appendRow([new Date(), date, date, 'HISTORY_RECHECK_DEFERRED', 'Historical recheck']);
       }
       if (history.length) props.setProperty('FITATU_HISTORY_CURSOR', history.at(-1));
-      log.appendRow([new Date(), from, through, 'SUCCESS', mode]);
+      const summary = [new Date(), from, through, 'SUCCESS', mode];
+      if (mode === 'Scheduled') summary.push(deferred.length);
+      log.appendRow(summary);
     } catch (error) {
       const code = String(error?.message);
       log.appendRow([new Date(), from, through, /^FITATU_[A-Z0-9_]+$/.test(code) ? code : 'IMPORT_FAILED', mode]);
       throw new Error('FITATU_IMPORT_FAILED_CHECK_SYNC_RUNS');
+    } finally {
+      // A layout failure must not change the recorded import result or raise a sync alert.
+      try {
+        if (!previousRows) [180, 115, 115, 245, 165, 185].forEach((width, i) => log.setColumnWidth(i+1, width));
+        log.getRange(1, 1, 1, 6).setWrap(true);
+        log.autoResizeRows(1, 1);
+        const start = Math.max(1, previousRows) + 1;
+        const count = log.getLastRow() - start + 1;
+        if (count > 0) log.getRange(start, 1, count, 6).setWrap(true);
+      } catch (_) {
+        console.warn('Sync log formatting deferred');
+      }
     }
   } finally {
     lock.releaseLock();

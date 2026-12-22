@@ -82,6 +82,16 @@ function mockRuntime(fetchDay) {
     return {
       getLastRow: () => cells.length,
       getLastColumn: () => Math.max(0, ...cells.map(row => row.length)),
+      widths: new Map(),
+      setColumnWidth(i, width) { this.widths.set(i, width); },
+      setColumnWidths(i, count, width) {
+        for (let j = 0; j < count; j++) this.setColumnWidth(i+j, width);
+      },
+      autoResizeRows(first, count) {
+        assert.equal(first, 1);
+        assert.equal(count, 1);
+        this.headerResized = true;
+      },
       getMaxRows: () => 1000,
       hideSheet: () => {},
       setFrozenRows: value => { frozen = value; },
@@ -94,6 +104,7 @@ function mockRuntime(fetchDay) {
         };
         const r = row - 1, c = col - 1;
         const range = {
+          setWrap: enabled => { if (row === 1) this.headerWrapped = enabled; return range; },
           setNumberFormat: () => range,
           setFontWeight: () => range,
           setBackgrounds: () => range,
@@ -286,6 +297,8 @@ test('a trigger event is recorded as scheduled and a synchronous run as manual',
   const runs = sheets.get('Sync Runs').cells;
   assert.equal(runs[0][4],'Mode');
   assert.equal(runs[1][4],'Manual Apps Script');
+  assert.equal(runs[0][5], 'Deferred history checks');
+  assert.equal(runs[2][5], 0);
   assert.equal(runs[2][4],'Scheduled');
   assert.equal(runs[2][3],'SUCCESS');
   assert.equal(notifications.length, 0);
@@ -367,6 +380,40 @@ test('a failed historical read leaves the current daily import and other repairs
   const runs = sheets.get('Sync Runs').cells;
   assert.equal(runs.at(-2).slice(1).join(','), '2026-11-24,2026-11-24,HISTORY_RECHECK_DEFERRED,Historical recheck');
   assert.equal(runs.at(-1)[3], 'SUCCESS');
+  assert.equal(runs.at(-1)[5], 1);
+  assert.equal(notifications.length, 0);
+});
+
+test('log formatting does not turn a successful import into an alert', () => {
+  const {api, book, notifications} = mockRuntime(() => day());
+  const log = book.insertSheet('Sync Runs');
+  log.autoResizeRows = () => { throw Error('Layout unavailable'); };
+  api.syncFitatuDaily({triggerUid:'daily'});
+  assert.equal(log.widths.get(4), 245);
+  assert.equal(log.cells.at(-1)[3], 'SUCCESS');
+  assert.equal(notifications.length, 0);
+});
+
+test('an upgraded log counts all deferred dates and resets on recovery', () => {
+  let offline = true;
+  const {api, book, sheets, notifications} = mockRuntime(key => {
+    if (offline && key === '2026-11-24') throw new Error('unavailable');
+    return day(food(key, true));
+  });
+  const log = book.insertSheet('Sync Runs');
+  log.setColumnWidth(4, 280);
+  log.appendRow(['Timestamp', 'From', 'Through', 'Status', 'Mode']);
+  api.runFitatuImport_('2026-11-23','2026-11-23');
+  api.runFitatuImport_('2026-11-25','2026-11-29');
+  api.syncFitatuDaily({triggerUid:'daily'});
+  assert.equal(log.cells[0][5], 'Deferred history checks');
+  assert.equal(log.widths.get(4), 280);
+  assert.ok(log.headerWrapped && log.headerResized);
+  assert.equal(log.cells.at(-1)[5], 1);
+  offline = false;
+  api.syncFitatuDaily({triggerUid:'daily'});
+  assert.equal(log.cells.at(-1)[5], 0);
+  assert.ok(sheets.get('Live Day Records').cells.some(row => row[0] === '2026-11-24'));
   assert.equal(notifications.length, 0);
 });
 
