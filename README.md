@@ -6,6 +6,22 @@ A personal experiment from **My Life in Data**. I built a Google Sheets workbook
 
 ![Illustrative Daily Analysis report with synthetic records](assets/synthetic-daily-preview.png)
 
+## Replay an interrupted report
+
+Two diary days are saved. A report failure interrupts the weekly update. Fetching the same days again could produce a different report if the diary changed.
+
+From the root of a clean checkout with Node.js 22 or later, run the [offline recovery test](tests/sync.test.cjs).
+
+```sh
+node --test \
+  --test-name-pattern="twice offline" \
+  tests/sync.test.cjs
+```
+
+Look for one passing match. Both rebuilds must match the clean run across the ledger, item list and five report periods. The source request count stays at two and no trigger is created.
+
+The [activity diagram](assets/fitatu-uml-activity.png) shows where data enters the workbook. Saving the ledger allows offline recovery, but a damaged ledger still needs a trusted backup. This test makes no API calls. See the [integration evidence](https://github.com/kseniyabaranava/fitatu-data-sync/issues/30) and [roadmap](https://github.com/kseniyabaranava/fitatu-data-sync/wiki/Backlog).
+
 ## Check the demo
 
 1. Open the demo workbook from the quick start and choose **File → Make a copy**.
