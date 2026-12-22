@@ -362,6 +362,20 @@ test('the example is repeatable and leaves live reports and sync history unchang
 });
 
 
+test('report headers wrap and a refresh preserves custom column widths', () => {
+  const {api,sheets} = mockRuntime(() => day(food('a', true)));
+  const run = () => api.runFitatuImport_('2026-12-03','2026-12-03');
+  run();
+  assert.equal(sheets.get('Live Diary Items').widths.get(3), 240);
+  const yearly = sheets.get('Live Yearly');
+  assert.equal(yearly.widths.get(22), 145);
+  yearly.setColumnWidth(3, 200);
+  yearly.headerWrapped = yearly.headerResized = false;
+  run();
+  assert.equal(yearly.widths.get(3), 200);
+  assert.ok(yearly.headerWrapped && yearly.headerResized);
+});
+
 test('a trigger event is recorded as scheduled and a synchronous run as manual', () => {
   const {api,sheets,notifications} = mockRuntime(() => day());
   api.syncFitatuDaily();
