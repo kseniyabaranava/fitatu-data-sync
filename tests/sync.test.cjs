@@ -75,6 +75,7 @@ test('an expired session rotates both tokens and uses the new access token', () 
 function mockRuntime(fetchDay) {
   const sheets = new Map(), props = new Map(), triggers = [], notifications = [];
   let verifyFailure = false;
+  let failWeeklyWrite = false;
   let nextTrigger = 0;
   function sheet(name) {
     const cells = [];
@@ -109,6 +110,9 @@ function mockRuntime(fetchDay) {
           setFontWeight: () => range,
           setBackgrounds: () => range,
           setValues(values) {
+            if (failWeeklyWrite && name === 'Live Weekly') {
+              throw new Error('test weekly write failure');
+            }
             for (let i = 0; i < many; i++) {
               if (!cells[r+i]) cells[r+i] = [];
               for (let j = 0; j < width; j++) {
@@ -173,7 +177,11 @@ function mockRuntime(fetchDay) {
     testFetch: fetchDay
   });
   const api = vm.runInContext(src + '\nfetchFitatuDay_=testFetch; ({runFitatuImport_, installFitatuTrigger, recentFitatuRange_, loadFitatuExample, syncFitatuDaily, scheduleFitatuProbe, runFitatuScheduledProbe, startFitatuWithMyData, checkFitatuScheduleHealth, fitatuHistoryBatch_})',ctx);
-  return {api, book, sheets, triggers, notifications, props, failReportRead: flag => {verifyFailure=flag;}};
+  return {
+    api, book, sheets, triggers, notifications, props,
+    failReportRead: flag => { verifyFailure = flag; },
+    failReportWrite: flag => { failWeeklyWrite = flag; },
+  };
 }
 
 test('first owner import switches from demo to eaten totals only after report verification', () => {
@@ -221,6 +229,26 @@ test('readback failure is recorded and retry rebuilds reports from saved dates',
   state.api.runFitatuImport_('2026-12-03','2026-12-03');
   assert.equal(state.sheets.get('Live Day Records').cells.length,2);
   assert.equal(state.sheets.get('Sync Runs').cells.at(-1)[3],'SUCCESS');
+});
+
+test('retry repairs a partial report write and keeps both ledger dates unique', () => {
+  const {api, sheets, failReportWrite} = mockRuntime(date => date === '2026-12-03'
+    ? day(food('a', true), food('b', true))
+    : day(food('c', true)));
+
+  api.runFitatuImport_('2026-12-02', '2026-12-02');
+  failReportWrite(true);
+  assert.throws(() => api.runFitatuImport_('2026-12-03', '2026-12-03'), /CHECK_SYNC_RUNS/);
+  assert.equal(sheets.get('Live Daily').cells[2][7], 200);
+  assert.equal(sheets.get('Live Weekly').cells[1][7], 100);
+  assert.equal(sheets.get('Sync Runs').cells.at(-1)[3], 'IMPORT_FAILED');
+
+  failReportWrite(false);
+  api.runFitatuImport_('2026-12-03', '2026-12-03');
+  assert.deepEqual(sheets.get('Live Day Records').cells.slice(1).map(row => row[0]),
+    ['2026-12-02', '2026-12-03']);
+  assert.equal(sheets.get('Live Weekly').cells[1][7], 150);
+  assert.equal(sheets.get('Sync Runs').cells.at(-1)[3], 'SUCCESS');
 });
 
 test('a scheduled run recreates a missing derived report from the saved day ledger', () => {
