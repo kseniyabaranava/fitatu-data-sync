@@ -22,3 +22,7 @@ The demo shows eaten calories, protein, fat, carbohydrates and fibre alongside t
 - [Requirements and verification](https://github.com/kseniyabaranava/fitatu-data-sync/wiki/Requirements-and-verification)
 
 The personal import was verified in a private copy. The demo can be evaluated independently of a Fitatu connection.
+
+## Recover live reports
+
+After a report write fails, open the workbook with the saved diary and choose **Fitatu Sync → Rebuild live reports from saved days**. This recreates the live detail, daily and period tables without contacting Fitatu. It leaves demo selection, schedules and the saved days unchanged. If validation fails, check the ledger against a trusted backup before retrying.

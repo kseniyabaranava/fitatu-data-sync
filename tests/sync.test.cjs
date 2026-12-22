@@ -220,6 +220,50 @@ test('live workflow keeps example sheets separate and verifies a repeatable impo
   assert.equal(sheets.get('Sync Runs').cells.at(-1)[3],'SUCCESS');
 });
 
+function rebuildOffline(state) {
+  // This fresh runtime has no source, scheduler or property service.
+  vm.runInNewContext(src + '\nrebuildFitatuReports()', {
+    LockService: {getScriptLock: () => ({tryLock: () => true, releaseLock() {}})},
+    SpreadsheetApp: {getActiveSpreadsheet: () => state.book, flush() {}}
+  });
+}
+
+test('rebuilds live reports twice offline after an interrupted weekly report', () => {
+  const load = () => day(food('a', true));
+  const clean = mockRuntime(load);
+  let requests = 0;
+  const state = mockRuntime(() => { requests++; return load(); });
+  const run = s => s.api.runFitatuImport_('2026-12-02', '2026-12-03');
+  const snapshot = s => JSON.stringify([...s.sheets].filter(([key]) =>
+    key.startsWith('Live ')).map(([key, sheet]) => [key, sheet.cells]));
+  run(clean);
+  state.failReportRead(true);
+  assert.throws(() => run(state), /CHECK_SYNC_RUNS/);
+  state.failReportRead(false);
+  const before = [...state.props];
+  for (let i = 0; i < 2; i++) {
+    rebuildOffline(state);
+    assert.equal(snapshot(state), snapshot(clean));
+    assert.deepEqual([...state.props], before);
+    assert.equal(requests, 2);
+    assert.equal(state.triggers.length, 0);
+  }
+});
+
+test('missing or malformed saved data cannot replace a live report', () => {
+  const state = mockRuntime(() => day(food('a', true)));
+  assert.throws(() => rebuildOffline(state), /LEDGER_MISSING/);
+  state.api.runFitatuImport_('2026-12-03', '2026-12-03');
+  const daily = state.sheets.get('Live Daily').cells;
+  daily[1][1] = 'keep';
+  const row = state.sheets.get('Live Day Records').cells[1];
+  for (const raw of ['{', JSON.stringify({date: row[0], items: [{}]})]) {
+    row[1] = raw;
+    assert.throws(() => rebuildOffline(state), /LEDGER/);
+    assert.equal(daily[1][1], 'keep');
+  }
+});
+
 test('readback failure is recorded and retry rebuilds reports from saved dates', () => {
   const state = mockRuntime(() => day(food('a',true)));
   state.failReportRead(true);

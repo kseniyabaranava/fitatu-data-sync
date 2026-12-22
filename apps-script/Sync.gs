@@ -13,6 +13,7 @@ function onOpen() {
     .addItem('Check connection', 'checkFitatuConnection')
     .addItem('Import recent days', FITATU_SYNC_HANDLER)
     .addItem('Import date range', 'promptFitatuRange')
+    .addItem('Rebuild live reports from saved days', 'rebuildFitatuReports')
     .addSeparator()
     .addItem('Test scheduled import in 1 minute', 'scheduleFitatuProbe')
     .addItem('Enable daily import', 'installFitatuTrigger')
@@ -462,6 +463,43 @@ function readDayLedger_(sheet) {
     map.set(date, value);
   }
   return map;
+}
+
+function rebuildFitatuReports() {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(1000)) throw new Error('FITATU_IMPORT_ALREADY_RUNNING');
+  try {
+    const book = SpreadsheetApp.getActiveSpreadsheet();
+    const ledger = book && book.getSheetByName(LIVE_DAY_TAB);
+    if (!ledger) throw new Error('FITATU_LIVE_LEDGER_MISSING');
+    let records;
+    try {
+      records = readDayLedger_(ledger);
+    } catch (_) {
+      throw new Error('FITATU_LEDGER_UNREADABLE');
+    }
+    if (!records.size || records.size !== ledger.getLastRow() - 1) {
+      throw new Error('FITATU_INVALID_LEDGER');
+    }
+    for (const {items} of records.values()) {
+      const ids = new Set();
+      for (const item of items) {
+        if (!item || typeof item.name !== 'string' || typeof item.meal !== 'string' ||
+            item.planned !== true || ![true, false, null].includes(item.eaten) ||
+            (item.id !== null && (typeof item.id !== 'string' || ids.has(item.id))) ||
+            [...NUTRIENTS, 'weight'].some(key => item[key] !== null &&
+              (!Number.isFinite(item[key]) || item[key] < 0))) {
+          throw new Error('FITATU_INVALID_LEDGER');
+        }
+        if (item.id !== null) ids.add(item.id);
+      }
+    }
+    const dates = [...records.keys()].sort();
+    writeNutritionTables_(book, records, dates[0], dates.at(-1), 'Live ');
+    book.toast('Live reports rebuilt from saved diary days.');
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 function ensureRows_(sheet, count) {
